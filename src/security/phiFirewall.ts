@@ -1,11 +1,11 @@
 const patterns = {
-  SSN: /\b\d{3}-\d{2}-\d{4}\b|(?:\bSSN\s*[:#]?\s*)(\d{9})\b/gi,
-  MRN: /\b(?:MRN|medical record(?: number)?)\s*[:#]?\s*([A-Z0-9]+(?:-[A-Z0-9]+)*)\b/gi,
-  DOB: /\b(?:DOB|date of birth)\s*[:#]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/gi,
+  SSN: /\b\d{3}-\d{2}-\d{4}\b|(?:\bSSN[ \t]*[:#]?[ \t]*)(\d{3}[\p{Pd}\p{Zs}]?\d{2}[\p{Pd}\p{Zs}]?\d{4})\b/giu,
+  MRN: /\b(?:MRN|medical record(?: number)?)[ \t]*[:#]?[ \t]*([A-Z0-9]+(?:\p{Pd}[A-Z0-9]+)*)\b/giu,
+  DOB: /\b(?:DOB|date of birth)[ \t]*[:#]?[ \t]*(\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/gi,
   PHONE: /(?:\b(?:phone|tel|mobile)\s*[:#]?\s*)(\+?[\d(][\d(). -]{8,19}\d)|(?:\+1[ .-]?)?(?:\(\d{3}\)[ .-]?|\b\d{3}[ .-])\d{3}[ .-]\d{4}\b/gi,
   EMAIL: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
-  MEMBER_ID: /\bmember(?:\s+id)?\s*[:#]?\s*([A-Z]+-\d+)\b/gi,
-  NAME: /(?:^|[|\n])\s*(?:patient(?: name)?|name)\s*:?\s+([\p{L}'’-]+(?:[ \t]+[\p{L}'’-]+){1,4})(?=\s*(?:\||\n|$))/gimu,
+  MEMBER_ID: /\bmember(?:[ \t]+id[ \t]*[:#]?[ \t]*|[ \t]*[:#][ \t]*)([A-Z0-9]+(?:\p{Pd}[A-Z0-9]+)*)\b|\bmember[ \t]+([A-Z]+\p{Pd}\d+)\b/giu,
+  NAME: /(?:^|[|\n])[ \t]*(?:patient(?: name)?|name)(?:[ \t]*:[ \t]*|[ \t]+)([\p{L}'’-]+(?:[ \t]+[\p{L}'’-]+){1,4})(?=\s*(?:\||\n|$))/gimu,
 };
 
 type Category = keyof typeof patterns;
@@ -17,7 +17,7 @@ export interface RedactionManifest {
 export function phiFirewall(input: string) {
   const spans = Object.entries(patterns).flatMap(([category, pattern]) =>
     [...input.matchAll(pattern)].map((match) => {
-      const value = match[1] ?? match[0];
+      const value = match[1] ?? match[2] ?? match[0];
       const start = match.index + match[0].lastIndexOf(value);
       return { category: category as Category, start, end: start + value.length };
     })).sort((a, b) => a.start - b.start || b.end - a.end);

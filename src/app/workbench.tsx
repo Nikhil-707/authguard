@@ -67,6 +67,8 @@ function errorLabel(error: unknown) {
     INVALID_TRIAGE_INPUT: "Check the required note, member reference, and service date.",
     POLICY_VERSION_CONFLICT: "The policy snapshot changed. Review the current policy and resubmit.",
     PREDECESSOR_CONFLICT: "The audit predecessor does not match the signed session head.",
+    AUDIT_CHAIN_LIMIT: "This session has reached 500 signed decisions. Start a new session to continue.",
+    AUDIT_SCHEMA_CONFLICT: "This session uses an older receipt format. Start a new session to continue.",
   };
   return labels[code] ?? "Unable to complete the request. Check the connection and try again.";
 }
@@ -82,8 +84,10 @@ export function Workbench() {
   const [result, setResult] = useState<TriageResponse>();
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("checking");
-  const [snapshot, setSnapshot] = useState<{ activeCount: number; policies: (PolicyRule & { active: boolean })[] }>();
-  const [policyFailed, setPolicyFailed] = useState(false);
+  const [policyResponse, setPolicyResponse] = useState<{
+    asOf: string;
+    snapshot?: { activeCount: number; policies: (PolicyRule & { active: boolean })[] };
+  }>();
   const [access, setAccess] = useState(false);
   const [appeal, setAppeal] = useState(false);
   const [notice, setNotice] = useState("");
@@ -93,6 +97,9 @@ export function Workbench() {
   const [verifying, setVerifying] = useState(false);
   const [radarDate, setRadarDate] = useState(fixtureDate);
   const snapshotDate = tab === 1 ? policyDate : date;
+  const currentPolicy = policyResponse?.asOf === snapshotDate ? policyResponse : undefined;
+  const snapshot = currentPolicy?.snapshot;
+  const policyFailed = Boolean(currentPolicy && !snapshot);
   const session = useRef<ReturnType<typeof createTriageSession> | null>(null);
   const requestRef = useRef<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -120,8 +127,8 @@ export function Workbench() {
         if (!response.ok) throw Error("POLICY_LOAD_FAILED");
         return response.json();
       })
-      .then((body) => { if (!abort.signal.aborted) { setSnapshot(body); setPolicyFailed(false); } })
-      .catch(() => { if (!abort.signal.aborted) setPolicyFailed(true); });
+      .then((body) => { if (!abort.signal.aborted) setPolicyResponse({ asOf: snapshotDate, snapshot: body }); })
+      .catch(() => { if (!abort.signal.aborted) setPolicyResponse({ asOf: snapshotDate }); });
     return () => abort.abort();
   }, [snapshotDate]);
 
@@ -193,13 +200,16 @@ export function Workbench() {
   }
 
   async function verifyChain() {
-    if (!session.current || verifying) return;
+    const activeSession = session.current;
+    if (!activeSession || verifying) return;
+    const head = activeSession.getHead();
+    const isCurrent = () => session.current === activeSession && activeSession.getHead() === head;
     setVerifying(true);
     try {
-      const verified = await session.current.verify();
-      setVerification(verified.valid ? "Chain verified. All signatures and links match." : "Chain integrity check failed.");
+      const verified = await activeSession.verify();
+      if (isCurrent()) setVerification(verified.valid ? "Chain verified. All signatures and links match." : "Chain integrity check failed.");
     } catch {
-      setVerification("Audit verification is unavailable. The session receipts are retained.");
+      if (isCurrent()) setVerification("Audit verification is unavailable. The session receipts are retained.");
     } finally {
       setVerifying(false);
     }

@@ -22,6 +22,7 @@ export function createTriageSession(reviewerToken: string, chainId = crypto.rand
   let continuation: string | undefined;
   let pending = false;
   const headers = { "content-type": "application/json", authorization: "Bearer " + reviewerToken };
+  const getHead = () => chain.at(-1)?.hash ?? null;
 
   async function submit(input: {
     note: string; memberId?: string; form?: StructuredOverrides; appeal?: boolean;
@@ -30,7 +31,7 @@ export function createTriageSession(reviewerToken: string, chainId = crypto.rand
     if (pending) throw new Error("TRIAGE_ALREADY_PENDING");
     pending = true;
     try {
-      const prevHash = chain.at(-1)?.hash ?? null;
+      const prevHash = getHead();
       const response = await fetch("/api/triage", {
         method: "POST", headers,
         body: JSON.stringify({ ...input, chainId, prevHash, clientIdempotencyCache: continuation }),
@@ -59,11 +60,11 @@ export function createTriageSession(reviewerToken: string, chainId = crypto.rand
     if (!chain.length) throw new Error("AUDIT_CHAIN_EMPTY");
     const response = await fetch("/api/audit/verify", {
       method: "POST", headers,
-      body: JSON.stringify({ chainId, entries: chain, expectedHead: chain.at(-1)?.hash }),
+      body: JSON.stringify({ chainId, entries: chain, expectedHead: getHead() }),
     });
     if (!response.ok) throw new Error("AUDIT_VERIFICATION_FAILED_" + response.status);
     return response.json() as Promise<{ valid: boolean; head: string | null; failedIndex?: number; reason?: string }>;
   }
 
-  return { submit, verify, getEntries: () => chain.map((entry) => ({ ...entry, reasonCodes: [...entry.reasonCodes] })) };
+  return { submit, verify, getHead, getEntries: () => chain.map((entry) => ({ ...entry, reasonCodes: [...entry.reasonCodes] })) };
 }

@@ -3,16 +3,21 @@ import { z } from "zod";
 import type { TriageDetermination } from "../domain/types";
 
 export const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const MAX_AUDIT_ENTRIES = 500;
 const idSchema = z.uuid();
-export const auditEntrySchema = z.strictObject({
-  schemaVersion: z.literal(1), chainId: idSchema, sequence: z.number().int().nonnegative(),
+const auditEntryFields = {
+  chainId: idSchema, sequence: z.number().int().nonnegative(),
   prevHash: hashSchema.nullable(), requestRef: idSchema,
   verdict: z.enum(["FAST_TRACK_APPROVED", "CRITERIA_SATISFIED", "DOCUMENTATION_DEFICIENT", "INELIGIBLE_MEMBER",
     "OBSOLETE_CODE_REDIRECT", "SECURITY_QUARANTINED", "ESCALATE_UNKNOWN_CPT"]),
   policyVersion: hashSchema, ruleId: z.string().regex(/^[RS]\d{2}$/).optional(),
   reasonCodes: z.array(z.string().regex(/^[A-Z_]{2,64}$/)).max(30),
   keyId: z.string().regex(/^[a-f0-9]{16}$/), hash: hashSchema, signature: z.string().regex(/^[\w-]{86}$/),
-});
+};
+export const auditEntrySchema = z.discriminatedUnion("schemaVersion", [
+  z.strictObject({ schemaVersion: z.literal(1), ...auditEntryFields }),
+  z.strictObject({ schemaVersion: z.literal(2), scopeBinding: hashSchema, ...auditEntryFields }),
+]);
 export type AuditLogEntry = z.infer<typeof auditEntrySchema>;
 
 const replayItem = z.strictObject({ fingerprint: hashSchema, entry: auditEntrySchema });
@@ -35,6 +40,8 @@ function canonical(value: unknown): string {
 
 const digest = (domain: string, value: unknown) =>
   createHash("sha256").update(domain + "\0" + canonical(value)).digest("hex");
+const bindScope = (chainId: string, scope: string) =>
+  digest("authguard:audit-scope:v2", { chainId, scope });
 
 function verifySignature(key: KeyObject, message: Buffer, signature: string) {
   const bytes = Buffer.from(signature, "base64url");
@@ -56,7 +63,7 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
   function verifyEntry(entry: AuditLogEntry) {
     const { hash, signature, ...payload } = entry;
     const key = keyring.get(entry.keyId);
-    return key !== undefined && digest("authguard:audit-entry:v1", payload) === hash &&
+    return key !== undefined && digest("authguard:audit-entry:v" + entry.schemaVersion, payload) === hash &&
       verifySignature(key, Buffer.from(hash, "hex"), signature);
   }
 
@@ -85,6 +92,7 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     const state = args.token ? decode(args.token) : { chainId: args.chainId, scope: args.scope, recent: [] };
     if (state.chainId !== args.chainId || state.scope !== args.scope) throw new AuditConflict("INVALID_CONTINUATION_SCOPE");
     const previous = state.recent.at(-1)?.entry;
+    if (previous?.schemaVersion === 1) throw new AuditConflict("AUDIT_SCHEMA_CONFLICT");
     const replay = state.recent.find(({ entry }) => entry.requestRef === args.requestRef);
     if (replay) {
       if (replay.fingerprint !== args.fingerprint ||
@@ -96,13 +104,16 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     if (args.prevHash !== undefined && args.prevHash !== (previous?.hash ?? null)) {
       throw new AuditConflict("PREDECESSOR_CONFLICT");
     }
-    const payload: Omit<AuditLogEntry, "hash" | "signature"> = {
-      schemaVersion: 1, chainId: args.chainId, sequence: previous ? previous.sequence + 1 : 0,
+    const sequence = previous ? previous.sequence + 1 : 0;
+    if (sequence >= MAX_AUDIT_ENTRIES) throw new AuditConflict("AUDIT_CHAIN_LIMIT");
+    const payload = {
+      schemaVersion: 2 as const, scopeBinding: bindScope(args.chainId, args.scope),
+      chainId: args.chainId, sequence,
       prevHash: previous?.hash ?? null, requestRef: args.requestRef, verdict: args.determination.verdict,
       policyVersion: args.determination.policyVersion, ruleId: args.determination.ruleId,
       reasonCodes: [...new Set(args.determination.criteria.map(({ code }) => code))].sort(), keyId,
     };
-    const hash = digest("authguard:audit-entry:v1", payload);
+    const hash = digest("authguard:audit-entry:v2", payload);
     const entry = auditEntrySchema.parse({
       ...payload, hash, signature: sign(null, Buffer.from(hash, "hex"), privateKey).toString("base64url"),
     });
@@ -111,12 +122,16 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     return { auditEntry: entry, clientIdempotencyCache: [encoded, signature, keyId].join("."), replayed: false };
   }
 
-  function verifyLedgerIntegrity(entries: readonly AuditLogEntry[], chainId: string, expectedHead?: string) {
+  function verifyLedgerIntegrity(entries: readonly AuditLogEntry[], chainId: string, expectedHead?: string, scope?: string) {
+    const scopeBinding = scope === undefined ? undefined : bindScope(chainId, scope);
     let head: string | null = null;
     for (const [index, entry] of entries.entries()) {
       if (!auditEntrySchema.safeParse(entry).success || entry.chainId !== chainId || entry.sequence !== index ||
           entry.prevHash !== head || !verifyEntry(entry)) {
         return { valid: false, head, failedIndex: index, reason: "INVALID_AUDIT_ENTRY" };
+      }
+      if (scopeBinding !== undefined && (entry.schemaVersion !== 2 || entry.scopeBinding !== scopeBinding)) {
+        return { valid: false, head, failedIndex: index, reason: "AUDIT_SCOPE_MISMATCH" };
       }
       head = entry.hash;
     }

@@ -5,12 +5,20 @@ import { isDate, payerKey, type MemberRecord, type PolicyRule } from "../domain/
 import { supplementalMembers, supplementalRules } from "./presets";
 
 function records(text: string): Record<string, string>[] {
-  const rows = text.trim().split(/\r?\n/).map((line) => {
-    const field = '(?:"(?:[^"]|"")*"|[^",]*)';
-    if (!new RegExp("^" + field + "(?:" + "," + field + ")*$").test(line)) throw new Error("Invalid fixture CSV");
-    return [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^",]*))/g)]
-      .map((match) => (match[1]?.replace(/""/g, '"') ?? match[2]).trim());
-  });
+  const source = text.trim();
+  const field = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n|\n|\r|$)/y;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  while (true) {
+    const match = field.exec(source);
+    if (!match) throw new Error("Invalid fixture CSV");
+    const [, quoted, unquoted, separator] = match;
+    row.push((quoted?.replace(/""/g, '"') ?? unquoted).trim());
+    if (separator === ",") continue;
+    rows.push(row);
+    if (!separator || field.lastIndex === source.length) break;
+    row = [];
+  }
   const [fields, ...data] = rows;
   return data.map((row) => {
     if (row.length !== fields.length) throw new Error("Invalid fixture CSV");
