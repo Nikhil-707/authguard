@@ -5,11 +5,16 @@ import { hashSchema } from "./audit.ts";
 const date = z.string().refine(isDate);
 const quantity = z.number().int().nonnegative();
 
-export const healthResponseSchema = z.discriminatedUnion("status", [
-  z.strictObject({ status: z.literal("ready") }),
-  z.strictObject({ status: z.literal("setup_required") }),
-  z.strictObject({ status: z.literal("degraded"), error: z.literal("HEALTH_CHECK_FAILED") }),
-]);
+export const healthResponseSchema = z.strictObject({
+  status: z.enum(["ready", "setup_required", "degraded"]),
+  mode: z.enum(["demo", "reviewer", "unconfigured"]),
+  build: z.strictObject({ version: z.string(), id: z.string(), node: z.string() }),
+  deterministicEngine: z.enum(["pass", "fail", "unavailable"]),
+  policyRuleCount: quantity,
+  auditChainIntegrity: z.enum(["pass", "fail", "unavailable"]),
+  auditStorage: z.enum(["session_only", "persistent", "unavailable"]),
+  zeroExternalApiDependencies: z.literal(true),
+});
 
 export const policiesResponseSchema = z.strictObject({
   asOf: date, version: hashSchema, activeCount: quantity,

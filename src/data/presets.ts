@@ -1,8 +1,8 @@
 import type { MemberRecord, PolicyRule, Verdict } from "../domain/types";
 
-const date = "2026-12-11";
+export const fixtureDate = "2026-12-11";
 const heading = (procedure: string, diagnosis: string, units = 1) =>
-  "Requested service " + date + " | CPT " + procedure + " x" + units + " | ICD-10-CM " + diagnosis + "\n";
+  "Requested service " + fixtureDate + " | CPT " + procedure + " x" + units + " | ICD-10-CM " + diagnosis + "\n";
 
 export const stage3Presets = [
   { id: "case-1", label: "Apex PPO total knee arthroplasty", memberId: "SYN-001", expected: "CRITERIA_SATISFIED",

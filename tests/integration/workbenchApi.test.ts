@@ -37,11 +37,15 @@ it("reports readiness and mirrors signed receipts idempotently without persistin
   });
   try {
     vi.stubEnv("AUTHGUARD_REVIEWER_TOKEN", undefined);
-    expect(await health(healthRequest).json()).toEqual({ status: "setup_required" });
+    vi.stubEnv("AUTHGUARD_AUDIT_PRIVATE_KEY", privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+    expect(await health(healthRequest).json()).toMatchObject({ status: "setup_required", mode: "unconfigured" });
     vi.stubEnv("AUTHGUARD_REVIEWER_TOKEN", credential);
     vi.stubEnv("AUTHGUARD_AUDIT_PRIVATE_KEY", privateKey.export({ type: "pkcs8", format: "pem" }).toString());
     vi.stubEnv("AUTHGUARD_AUDIT_DB", filename);
-    expect(await health(healthRequest).json()).toEqual({ status: "ready" });
+    expect(await health(healthRequest).json()).toMatchObject({
+      status: "ready", mode: "reviewer", deterministicEngine: "pass", policyRuleCount: 21,
+      auditChainIntegrity: "pass", zeroExternalApiDependencies: true,
+    });
     const first = await triage(request(input));
     expect(first.status).toBe(200);
     const receipt = await first.json();
@@ -62,6 +66,35 @@ it("reports readiness and mirrors signed receipts idempotently without persistin
       ...input, requestRef: randomUUID(), prevHash: receipt.auditEntry.hash, clientIdempotencyCache: receipt.clientIdempotencyCache,
     }));
     expect(await second.json()).toMatchObject({ storage: "sync_unavailable", auditEntry: { prevHash: receipt.auditEntry.hash } });
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(filename, { force: true });
+    rmdirSync(directory);
+  }
+});
+
+it("requires a separate signing secret for durable demo receipts and replays a canonical preset", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "authguard-demo-"));
+  const filename = join(directory, "audit.sqlite");
+  const healthRequest = new Request("http://localhost/api/health");
+  const identity = { chainId: randomUUID(), requestRef: randomUUID(), presetId: "case-1" };
+  const request = (payload: unknown) => new Request("http://localhost/api/triage", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  });
+  try {
+    vi.stubEnv("AUTHGUARD_REVIEWER_TOKEN", undefined);
+    vi.stubEnv("AUTHGUARD_AUDIT_PRIVATE_KEY", undefined);
+    vi.stubEnv("AUTHGUARD_AUDIT_DB", undefined);
+    vi.stubEnv("AUTHGUARD_DEMO_AUDIT_DB", filename);
+    vi.stubEnv("AUTHGUARD_DEMO_SIGNING_SECRET", undefined);
+    expect(await health(healthRequest).json()).toMatchObject({ status: "setup_required" });
+    vi.stubEnv("AUTHGUARD_DEMO_SIGNING_SECRET", "synthetic-demo-signing-secret-for-tests");
+    expect(await health(healthRequest).json()).toMatchObject({ status: "ready", mode: "demo", auditStorage: "persistent" });
+    expect((await triage(request({ ...identity, note: "extra synthetic text" }))).status).toBe(400);
+    const original = await (await triage(request(identity))).json();
+    expect(original).toMatchObject({ storage: "synced", determination: { verdict: "CRITERIA_SATISFIED" } });
+    expect(await (await triage(request(identity))).json()).toEqual(original);
+    expect((await triage(request({ ...identity, presetId: "case-2" }))).status).toBe(409);
   } finally {
     vi.unstubAllEnvs();
     rmSync(filename, { force: true });

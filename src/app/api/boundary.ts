@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { AuditConflict, createAuditLedger } from "../../engine/auditLedger";
+import { reviewerConfiguration } from "./configuration";
 
 const sha = (value: string) => createHash("sha256").update(value).digest();
 const headers = { "cache-control": "no-store" };
@@ -46,22 +47,22 @@ export function apiResult(body: unknown, status = 200) {
 
 export function withReviewer(handler: (context: {
   body: unknown; headers: Headers; ledger: ReturnType<typeof createAuditLedger>; scope: string;
+  demo: boolean; auditDatabase?: string;
 }) => Response | Promise<Response>, limit: number) {
   const authorizedLimit = throttle(120);
   const rejectedLimit = throttle(120);
   return function POST(request: Request) {
-    const credential = process.env.AUTHGUARD_REVIEWER_TOKEN;
-    const key = process.env.AUTHGUARD_AUDIT_PRIVATE_KEY;
-    const configured = credential && credential.length >= 32 && key;
-    const authorized = configured && timingSafeEqual(sha(request.headers.get("authorization") ?? ""), sha("Bearer " + credential));
+    const configuration = reviewerConfiguration();
+    const authorized = configuration.mode === "demo" || configuration.mode === "reviewer"
+      && timingSafeEqual(sha(request.headers.get("authorization") ?? ""), sha("Bearer " + configuration.credential));
     const quota = authorized ? authorizedLimit() : rejectedLimit();
     if (quota.rejected) return quota.applyHeaders(apiResult({ error: "RATE_LIMITED" }, 429));
-    if (!configured) return quota.applyHeaders(apiResult({ error: "REVIEWER_CONFIGURATION_REQUIRED" }, 503));
+    if (configuration.mode === "unconfigured") return quota.applyHeaders(apiResult({ error: "REVIEWER_CONFIGURATION_REQUIRED" }, 503));
     if (!authorized) return quota.applyHeaders(apiResult({ error: "UNAUTHORIZED" }, 401));
-    return processRequest(request, credential, key).then(quota.applyHeaders);
+    return processRequest(request, configuration).then(quota.applyHeaders);
   };
 
-  async function processRequest(request: Request, credential: string, key: string) {
+  async function processRequest(request: Request, configuration: Exclude<ReturnType<typeof reviewerConfiguration>, { mode: "unconfigured" }>) {
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
       return apiResult({ error: "JSON_REQUIRED" }, 415);
     }
@@ -90,9 +91,12 @@ export function withReviewer(handler: (context: {
       return apiResult({ error: "INVALID_BODY" }, 400);
     }
     try {
-      // Hashed bearer scope supports one authorized reviewer per installation.
-      const scope = sha("authguard:reviewer:v1\0" + credential).toString("hex");
-      return await handler({ body, headers: request.headers, ledger: createAuditLedger(key.replace(/\\n/g, "\n")), scope });
+      const scope = configuration.mode === "demo" ? sha("authguard:public-demo:v1").toString("hex")
+        : sha("authguard:reviewer:v1\0" + configuration.credential).toString("hex");
+      return await handler({
+        body, headers: request.headers, ledger: createAuditLedger(configuration.key), scope,
+        demo: configuration.mode === "demo", auditDatabase: configuration.auditDatabase,
+      });
     } catch (error) {
       if (error instanceof AuditConflict) return apiResult({ error: error.message }, 409);
       return apiResult({ error: "TRIAGE_UNAVAILABLE" }, 503);

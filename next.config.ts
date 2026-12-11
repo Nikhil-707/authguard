@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
+import { randomUUID } from "node:crypto";
+
+const buildId = process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || randomUUID();
 
 const config: NextConfig = {
   poweredByHeader: false,
+  output: "standalone",
+  generateBuildId: async () => buildId,
+  env: { AUTHGUARD_BUILD_ID: buildId },
   devIndicators: false,
   async headers() {
     return [{

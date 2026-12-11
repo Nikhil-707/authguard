@@ -3,6 +3,19 @@ import { isDate, verdicts } from "../domain/types.ts";
 import { diagnosisPattern, procedurePattern } from "../engine/clinicalParser.ts";
 import { redactionCategories } from "../security/phiFirewall.ts";
 import { auditEntrySchema, hashSchema } from "./audit.ts";
+import { stage3Presets } from "../data/presets.ts";
+
+const submissionFields = {
+  appeal: z.boolean().optional(),
+  chainId: z.uuid(), requestRef: z.uuid(),
+  prevHash: hashSchema.nullable().optional(), expectedPolicyVersion: hashSchema.optional(),
+  clientIdempotencyCache: z.string().min(1).max(20_000).optional(),
+};
+
+export const demoTriageInputSchema = z.strictObject({
+  ...submissionFields,
+  presetId: z.enum(stage3Presets.map(({ id }) => id)),
+});
 
 export const triageInputSchema = z.strictObject({
   note: z.string().max(24_000).refine((note) => note.trim().length > 0),
@@ -14,10 +27,7 @@ export const triageInputSchema = z.strictObject({
     diagnoses: z.array(z.string().trim().toUpperCase().regex(diagnosisPattern)).min(1).max(16).optional(),
     units: z.number().int().positive().optional(),
   }).optional(),
-  appeal: z.boolean().optional(),
-  chainId: z.uuid(), requestRef: z.uuid(),
-  prevHash: hashSchema.nullable().optional(), expectedPolicyVersion: hashSchema.optional(),
-  clientIdempotencyCache: z.string().min(1).max(20_000).optional(),
+  ...submissionFields,
 });
 
 const offset = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]);

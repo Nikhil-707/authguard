@@ -1,28 +1,32 @@
 "use client";
 
 import { auditVerificationSchema, auditVerifyInputSchema, type AuditLogEntry } from "../contracts/audit";
-import { IDEMPOTENCY_HEADER, triageInputSchema, triageResponseSchema, type TriageResponse } from "../contracts/triage";
+import { demoTriageInputSchema, IDEMPOTENCY_HEADER, triageInputSchema, triageResponseSchema, type TriageResponse } from "../contracts/triage";
 import { apiErrorSchema } from "../contracts/status";
 import type { StructuredOverrides } from "../engine/clinicalParser";
 
 export type { TriageResponse } from "../contracts/triage";
 
-export function createTriageSession(reviewerToken: string, chainId = crypto.randomUUID()) {
+export function createTriageSession(reviewerToken?: string, chainId = crypto.randomUUID()) {
   let chain: readonly AuditLogEntry[] = [];
   let continuation: string | undefined;
   let pending = false;
-  const headers = { "content-type": "application/json", authorization: "Bearer " + reviewerToken };
+  const headers = { "content-type": "application/json", ...(reviewerToken && { authorization: "Bearer " + reviewerToken }) };
   const getHead = () => chain.at(-1)?.hash ?? null;
 
   async function submit(input: {
     note: string; memberId?: string; form?: StructuredOverrides; appeal?: boolean;
-    requestRef: string; expectedPolicyVersion?: string;
+    requestRef: string; expectedPolicyVersion?: string; presetId?: string;
   }): Promise<TriageResponse> {
     if (pending) throw new Error("TRIAGE_ALREADY_PENDING");
     pending = true;
     try {
       const prevHash = getHead();
-      const payload = triageInputSchema.parse({ ...input, chainId, prevHash, clientIdempotencyCache: continuation });
+      const { presetId, note, memberId, form, ...submission } = input;
+      const envelope = { ...submission, chainId, prevHash, clientIdempotencyCache: continuation };
+      const payload = reviewerToken
+        ? triageInputSchema.parse({ ...envelope, note, memberId, form })
+        : demoTriageInputSchema.parse({ ...envelope, presetId });
       const response = await fetch("/api/triage", {
         method: "POST", headers: { ...headers, [IDEMPOTENCY_HEADER]: input.requestRef },
         body: JSON.stringify(payload),

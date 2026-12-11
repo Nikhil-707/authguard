@@ -6,7 +6,7 @@ import {
   ClipboardCopy, FileText, Fingerprint, KeyRound, ListChecks, LockKeyhole, Play,
   ScanLine, Search, ShieldCheck, ShieldAlert, SquareStack,
 } from "lucide-react";
-import { stage3Presets, syntheticAuthorizations } from "../data/presets";
+import { fixtureDate, stage3Presets, syntheticAuthorizations } from "../data/presets";
 import { healthResponseSchema, policiesResponseSchema, type PoliciesResponse } from "../contracts/status";
 import type { Check as Criterion, PolicyRule, Verdict } from "../domain/types";
 import type { AuditLogEntry } from "../engine/auditLedger";
@@ -15,7 +15,6 @@ import { injectionGuard } from "../security/injectionGuard";
 import { phiFirewall, type RedactionManifest } from "../security/phiFirewall";
 import { createTriageSession, type TriageResponse } from "./triageSession";
 
-const fixtureDate = "2026-12-11";
 const tabs = [
   { label: "Live Triage Cockpit", icon: Activity },
   { label: "Payer Policy Matrix", icon: SquareStack },
@@ -87,6 +86,7 @@ export function Workbench() {
   const [result, setResult] = useState<TriageResponse>();
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("checking");
+  const [demo, setDemo] = useState(false);
   const [policyResponse, setPolicyResponse] = useState<{
     asOf: string;
     snapshot?: PoliciesResponse;
@@ -117,7 +117,12 @@ export function Workbench() {
     const abort = new AbortController();
     fetch("/api/health", { signal: abort.signal })
       .then((response) => response.json())
-      .then((body: unknown) => { if (!abort.signal.aborted) setHealth(healthResponseSchema.parse(body).status); })
+      .then((body: unknown) => {
+        if (abort.signal.aborted) return;
+        const status = healthResponseSchema.parse(body);
+        setDemo(status.mode === "demo");
+        setHealth(status.status);
+      })
       .catch(() => { if (!abort.signal.aborted) setHealth("degraded"); });
     return () => abort.abort();
   }, []);
@@ -173,6 +178,7 @@ export function Workbench() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (!session.current && demo) session.current = createTriageSession();
     if (!session.current) { dialog.current?.showModal(); return; }
     setBusy(true);
     setFailure("");
@@ -182,7 +188,7 @@ export function Workbench() {
     try {
       const response = await session.current.submit({
         note, memberId: memberId.trim() || undefined, form: { serviceDate: date },
-        ...pendingRequest.current, appeal,
+        ...pendingRequest.current, appeal, presetId: preset,
       });
       setResult(response);
       setChain(session.current.getEntries());
@@ -262,9 +268,10 @@ export function Workbench() {
             tone={health === "ready" ? "green" : health === "degraded" ? "red" : "amber"} />
           <span className="policy-count"><strong>{!snapshotDate || policyFailed ? "—" : snapshot?.activeCount ?? "—"}</strong> active payer policies</span>
           <span className="privacy-chip" title="Raw notes are excluded from audit receipts and packet exports"><LockKeyhole size={13} /> PHI Zero-Leak</span>
-          <button className="button subtle unlock" type="button" disabled={busy || chain.length > 0} onClick={() => dialog.current?.showModal()}>
+          {demo ? <Badge label="Public synthetic demo" /> : <button className="button subtle unlock" type="button"
+            disabled={health === "checking" || busy || chain.length > 0} onClick={() => dialog.current?.showModal()}>
             <KeyRound size={14} /> {chain.length ? "Credential loaded" : access ? "Update credential" : "Reviewer access"}
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -307,9 +314,9 @@ export function Workbench() {
                   </div>
 
                   <div className="input-grid">
-                    <label>Member reference<input value={memberId} maxLength={40} pattern="[\w\-]{1,40}"
+                    <label>Member reference<input value={memberId} readOnly={demo} maxLength={40} pattern="[\w\-]{1,40}"
                       onChange={(event) => { clearDecision(); setMemberId(event.target.value); }} placeholder="Enter a roster reference" /></label>
-                    <label>Date of service<input value={date} type="date" required
+                    <label>Date of service<input value={date} readOnly={demo} type="date" required
                       onChange={(event) => { clearDecision(); setDate(event.target.value); }} /></label>
                   </div>
 
@@ -321,7 +328,7 @@ export function Workbench() {
                     </div>
                   </div>
                   {rawView
-                    ? <textarea id="referral-note" value={note} maxLength={24000} rows={8} spellCheck={false}
+                    ? <textarea id="referral-note" value={note} readOnly={demo} maxLength={24000} rows={8} spellCheck={false}
                       onChange={(event) => { clearDecision(); setPreset(""); setNote(event.target.value); }} />
                     : <div id="sanitized-referral" className="note-preview" tabIndex={0} aria-label="PHI-sanitized referral" role="region">
                       <SanitizedNote text={preview.safeText} redactions={preview.redactions} />

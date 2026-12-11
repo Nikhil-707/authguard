@@ -1,6 +1,6 @@
 import type { AuditLogEntry } from "../engine/auditLedger";
 
-export async function syncAuditReceipt(entry: AuditLogEntry, scope: string, operationKey?: string, filename = process.env.AUTHGUARD_AUDIT_DB) {
+export async function syncAuditReceipt(entry: AuditLogEntry, scope: string, operationKey?: string, filename?: string) {
   if (!filename) return "session_only" as const;
   try {
     const { DatabaseSync } = await import("node:sqlite");
