@@ -46,7 +46,7 @@ flowchart LR
 
 ## Publish the demo
 
-Connect [Nikhil-707/authguard](https://github.com/Nikhil-707/authguard) to Render as a Blueprint named **AuthGuard**. The Blueprint uses the paid Starter Docker service and a 1 GB disk at `/var/data/authguard`. Render generates a signing secret and stores signed synthetic receipts and idempotency bindings in SQLite on that disk. The browser carries its session chain and continuation while the tab is open. No application environment variables need to be entered by hand. [Render Blueprint setup](https://render.com/docs/infrastructure-as-code) · [Render persistent disks](https://render.com/docs/disks)
+Connect [Nikhil-707/authguard](https://github.com/Nikhil-707/authguard) to Render as a Blueprint named **AuthGuard**. It uses the Free Docker web service and requires no payment method or manually entered application variables. Render generates a stable demo signing secret, and the open browser tab carries signed receipts and retry continuation across server restarts. Export JSON to keep a copy beyond the browser session. Free services can spin down, and container-local files are ephemeral. [Render Blueprint setup](https://render.com/docs/infrastructure-as-code) · [Render Free limits](https://render.com/docs/free)
 
 For a free, session-only demo, import the repository as an eligible personal project on Vercel Hobby. Vercel uses `vercel.json` and the Node 24 pin from `package.json`. [Import a project on Vercel](https://vercel.com/new)
 

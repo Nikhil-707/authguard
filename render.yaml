@@ -2,16 +2,10 @@ services:
   - type: web
     name: authguard
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeployTrigger: commit
-    disk:
-      name: authguard-data
-      mountPath: /var/data/authguard
-      sizeGB: 1
     envVars:
-      - key: AUTHGUARD_DEMO_AUDIT_DB
-        value: /var/data/authguard/audit.sqlite
       - key: AUTHGUARD_DEMO_SIGNING_SECRET
         generateValue: true
