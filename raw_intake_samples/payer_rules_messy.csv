@@ -1,0 +1,17 @@
+rule_id,payer,procedure_code,icd10_prefixes,min_pt_weeks,neuro_bypass,aca_preventive_auto_approve,max_units,unit_period,valid_from,valid_through,rems_check,action,notes
+R01," Alder Lantern Health "," 72148 ","M54.5* | M54.16",6 weeks,YES,no,1,per request,01/01/2026,06/30/2026,,REVIEW,"Old policy, retained in export."
+R02,Alder Lantern Health,72148,"m54.5*; M54.16",8 WKS,y,N,1,request,2026-07-01,2026-12-31,N/A,REVIEW,Bypass PT only for documented new or progressive objective neurological deficits.
+R03,ALDER LANTERN HEALTH,97110,M54.*,0,no,0,24,per 90 days,2026-01-01,2026-12-31,,REVIEW,Count timed billing units.
+R04,Alder Lantern Health,77067,Z12.31,n/a,,TRUE,1,rolling 12 months,2026-01-01,2026-12-31,,AUTO_APPROVE,ACA preventive pathway for eligible average-risk screening on this fixture plan.
+R05,Copper Finch Assurance,72148,"M54.16, M54.5*",06,TRUE,false,1,per request,2026-01-01,2026-12-31,,REVIEW,Bypass PT for documented new or progressive objective neurological deficits.
+R06," copper finch assurance",73721,M25.56*,4 wk,n,N,1,request,2026-01-01,2026-12-31,,REVIEW,"Knee symptoms persist despite PT, attach attendance record."
+R07,Copper Finch Assurance,97161,M54.*,0,0,0,1,per episode,1/1/2026,12/31/2026,,REVIEW,Initial low-complexity PT evaluation.
+R08,Copper Finch Assurance,77067,Z12.31,,N,yes,1,12 months,2026-01-01,2026-12-31,,AUTO_APPROVE,ACA preventive pathway for eligible average-risk screening on this fixture plan.
+R09,Juniper Kite Benefits,72148,M54.16|M54.5*,6,Yes,no,1,per request,2026-01-01,2026-12-31,,REVIEW,Negated weakness does not qualify for PT bypass.
+R10,Juniper Kite Benefits,j2323,G35*,N/A,,No,300,per infusion,2026-01-01,2026-12-31,TOUCH required,REVIEW,Verify current patient enrollment before approval.
+R11,Juniper Kite Benefits,97110,M54.*,0,N,N,12,per 30 days,2026-01-01,2026-12-31,,REVIEW,Count timed billing units.
+R12,"JUNIPER KITE BENEFITS ",77067,Z12.31,—,,Y,1,rolling 12 months,2026-01-01,2026-12-31,,AUTO_APPROVE,ACA preventive pathway for eligible average-risk screening on this fixture plan.
+R13,DEFAULT,97001,*,—,,,,,01/01/2017,open,,REJECT_OBSOLETE,Deleted CPT code. Reject a current request regardless of payer.
+R14,DEFAULT,72148,M54.*,6 wk,yes,no,1,request,2026-01-01,open,,REVIEW,Use only if no active payer-specific match.
+R15,DEFAULT,J2323,G35*,n/a,,0,300,infusion,2026-01-01,open,TOUCH required,REVIEW,Use if no active payer-specific match. Verify current patient enrollment.
+R16,DEFAULT,*,*,,,,,,2026-01-01,open,,MANUAL_REVIEW,Unmatched procedure or diagnosis. Never auto-approve.

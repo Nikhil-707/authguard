@@ -1,0 +1,14 @@
+member_id,member_name,dob,payer,plan,coverage_start,coverage_end,coverage_status_as_of_2026_12_11,rems_program,rems_status,rems_verified_through
+AG-001,Avery Ternlow,1982-04-12,Alder Lantern Health,AL Silver PPO,2026-01-01,2026-12-31,active,,not_applicable,
+AG-002,Morgan Reedvale,1974-09-08,Copper Finch Assurance,CF Choice PPO,2026-01-01,2026-12-31,active,,not_applicable,
+AG-003,Jordan Fenwicke,1969-05-02,Copper Finch Assurance,CF Choice PPO,2026-04-01,2026-12-31,active,,not_applicable,
+AG-004,Casey Mossbridge,1986-11-19,Juniper Kite Benefits,JK Select EPO,2026-01-01,2026-12-31,active,,not_applicable,
+AG-005,Riley Frostmere,1977-03-24,Alder Lantern Health,AL Silver PPO,2026-01-01,2026-11-30,expired,,not_applicable,
+AG-006,Sage Brookfen,1992-01-17,Copper Finch Assurance,CF Choice PPO,2026-02-01,2026-12-31,active,,not_applicable,
+AG-007,Nora Wrenfield,1972-07-21,Alder Lantern Health,AL Silver PPO,2026-01-01,2026-12-31,active,,not_applicable,
+AG-008,Mira Vossmere,1988-06-14,Juniper Kite Benefits,JK Select EPO,2026-01-01,2026-12-31,active,,not_applicable,
+AG-009,Quinn Slatewick,1984-02-29,Juniper Kite Benefits,JK Select EPO,2027-01-01,2027-12-31,not_yet_effective,,not_applicable,
+AG-010,Elian Sorrelby,1980-12-03,Juniper Kite Benefits,JK Select EPO,2026-01-01,2026-12-31,active,TOUCH,enrolled,2026-12-31
+AG-011,Rowan Ashmere,1976-08-30,Juniper Kite Benefits,JK Select EPO,2026-01-01,2026-12-31,active,TOUCH,enrolled,2026-11-30
+AG-012,Tessa Larkvale,1991-10-09,Juniper Kite Benefits,JK Select EPO,2026-01-01,2026-12-31,active,TOUCH,not_enrolled,
+AG-013,Sam Indigofern,1967-12-11,Copper Finch Assurance,CF Choice PPO,2026-12-11,2026-12-11,active,,not_applicable,
