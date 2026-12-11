@@ -12,7 +12,7 @@ permissions:
 jobs:
   checks:
     name: Node checks and browser smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -30,7 +30,11 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - name: Select the runner's Chrome browser
+        run: |
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          printf 'AUTHGUARD_SMOKE_BROWSER=%s\n' "$chrome" >> "$GITHUB_ENV"
       - run: npm run test:smoke -- --workers=1
       - name: Smoke-test the credential-free demo
         env:
