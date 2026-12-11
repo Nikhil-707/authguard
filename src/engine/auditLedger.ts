@@ -36,6 +36,11 @@ function canonical(value: unknown): string {
 const digest = (domain: string, value: unknown) =>
   createHash("sha256").update(domain + "\0" + canonical(value)).digest("hex");
 
+function verifySignature(key: KeyObject, message: Buffer, signature: string) {
+  const bytes = Buffer.from(signature, "base64url");
+  return bytes.toString("base64url") === signature && verify(null, message, key, bytes);
+}
+
 export function createAuditLedger(privatePem: string, priorPublicKeys: readonly string[] = []) {
   const privateKey = createPrivateKey(privatePem);
   if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("Audit key must be Ed25519");
@@ -52,17 +57,23 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     const { hash, signature, ...payload } = entry;
     const key = keyring.get(entry.keyId);
     return key !== undefined && digest("authguard:audit-entry:v1", payload) === hash &&
-      verify(null, Buffer.from(hash, "hex"), key, Buffer.from(signature, "base64url"));
+      verifySignature(key, Buffer.from(hash, "hex"), signature);
   }
 
   function decode(token: string): Replay {
     const [encoded, signature, signer, extra] = token.split(".");
     const key = keyring.get(signer);
     if (!encoded || !signature || !key || extra !== undefined ||
-      !verify(null, Buffer.from("authguard:continuation:v1\0" + encoded), key, Buffer.from(signature, "base64url"))) {
+      !verifySignature(key, Buffer.from("authguard:continuation:v1\0" + encoded), signature)) {
       throw new AuditConflict("INVALID_CONTINUATION");
     }
-    const parsed = replaySchema.safeParse(JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")));
+    let value: unknown;
+    try {
+      value = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    } catch {
+      throw new AuditConflict("INVALID_CONTINUATION");
+    }
+    const parsed = replaySchema.safeParse(value);
     if (!parsed.success) throw new AuditConflict("INVALID_CONTINUATION");
     return parsed.data;
   }
@@ -100,7 +111,7 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     return { auditEntry: entry, clientIdempotencyCache: [encoded, signature, keyId].join("."), replayed: false };
   }
 
-  function verifyChain(entries: readonly AuditLogEntry[], chainId: string, expectedHead?: string) {
+  function verifyLedgerIntegrity(entries: readonly AuditLogEntry[], chainId: string, expectedHead?: string) {
     let head: string | null = null;
     for (const [index, entry] of entries.entries()) {
       if (!auditEntrySchema.safeParse(entry).success || entry.chainId !== chainId || entry.sequence !== index ||
@@ -113,5 +124,5 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     return { valid: matches, head, reason: matches ? undefined : "EXPECTED_HEAD_MISMATCH" };
   }
 
-  return { append, verifyChain, fingerprint };
+  return { append, verifyLedgerIntegrity, fingerprint };
 }

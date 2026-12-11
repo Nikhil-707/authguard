@@ -1,14 +1,14 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { POST as triagePost } from "../src/app/api/triage/route";
-import { POST as verifyPost } from "../src/app/api/audit/verify/route";
-import { loadFixtures } from "../src/data/fixtures";
-import { stage3Presets } from "../src/data/presets";
-import { AuditConflict, createAuditLedger } from "../src/engine/auditLedger";
-import { clinicalParser } from "../src/engine/clinicalParser";
-import { eligibilityEvaluator } from "../src/engine/eligibilityEvaluator";
-import { assessIntake } from "../src/engine/triage";
-import { phiFirewall } from "../src/security/phiFirewall";
+import { POST as triagePost } from "../../src/app/api/triage/route";
+import { POST as verifyPost } from "../../src/app/api/audit/verify/route";
+import { loadFixtures } from "../../src/data/fixtures";
+import { stage3Presets } from "../../src/data/presets";
+import { AuditConflict, createAuditLedger } from "../../src/engine/auditLedger";
+import { clinicalParser } from "../../src/engine/clinicalParser";
+import { eligibilityEvaluator } from "../../src/engine/eligibilityEvaluator";
+import { assessIntake } from "../../src/engine/triage";
+import { phiFirewall } from "../../src/security/phiFirewall";
 
 const fixtures = loadFixtures();
 
@@ -123,9 +123,9 @@ it("continues and replays a signed chain in fresh ledger instances", () => {
   });
   const restarted = createAuditLedger(pem);
   const chain = [first.auditEntry, next.auditEntry];
-  expect(restarted.verifyChain(chain, chainId, next.auditEntry.hash).valid).toBe(true);
-  expect(restarted.verifyChain([first.auditEntry], chainId, next.auditEntry.hash).valid).toBe(false);
-  expect(restarted.verifyChain([first.auditEntry, { ...next.auditEntry, verdict: "INELIGIBLE_MEMBER" }], chainId).valid).toBe(false);
+  expect(restarted.verifyLedgerIntegrity(chain, chainId, next.auditEntry.hash).valid).toBe(true);
+  expect(restarted.verifyLedgerIntegrity([first.auditEntry], chainId, next.auditEntry.hash).valid).toBe(false);
+  expect(restarted.verifyLedgerIntegrity([first.auditEntry, { ...next.auditEntry, verdict: "INELIGIBLE_MEMBER" }], chainId).valid).toBe(false);
   expect(restarted.append({ ...firstArgs, token: next.clientIdempotencyCache }).auditEntry).toEqual(first.auditEntry);
   expect(() => restarted.append({ ...firstArgs, fingerprint: "c".repeat(64), token: next.clientIdempotencyCache })).toThrow(AuditConflict);
   expect(() => restarted.append({ ...firstArgs, scope: "f".repeat(64), token: next.clientIdempotencyCache })).toThrow(AuditConflict);

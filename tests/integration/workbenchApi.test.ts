@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
-import { GET as health } from "../src/app/api/health/route";
-import { GET as policies } from "../src/app/api/policies/route";
-import { POST as triage } from "../src/app/api/triage/route";
-import { stage3Presets } from "../src/data/presets";
+import { GET as health } from "../../src/app/api/health/route";
+import { GET as policies } from "../../src/app/api/policies/route";
+import { POST as triage } from "../../src/app/api/triage/route";
+import { stage3Presets } from "../../src/data/presets";
 
 it("enforces dated policy queries and serves only policy metadata", async () => {
   const request = (query: string) => new Request("http://localhost/api/policies" + query);

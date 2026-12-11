@@ -75,5 +75,5 @@ export function isDate(value: string): boolean {
 }
 
 export function payerKey(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toUpperCase();
+  return value.trim().replace(/[\s_]+/g, " ").trim().toUpperCase();
 }

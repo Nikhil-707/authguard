@@ -13,5 +13,5 @@ export const POST = withReviewer(({ body, ledger }) => {
   const parsed = input.safeParse(body);
   if (!parsed.success) return apiResult({ error: "INVALID_AUDIT_INPUT" }, 400);
   const { entries, chainId, expectedHead } = parsed.data;
-  return apiResult(ledger.verifyChain(entries, chainId, expectedHead));
+  return apiResult(ledger.verifyLedgerIntegrity(entries, chainId, expectedHead));
 }, 750_000);

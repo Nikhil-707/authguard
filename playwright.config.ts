@@ -6,7 +6,7 @@ const externalBaseUrl = process.env.AUTHGUARD_SMOKE_BASE_URL;
 const baseURL = externalBaseUrl ?? "http://127.0.0.1:4179";
 
 export default defineConfig({
-  testDir: "./tests/smoke",
+  testDir: "./tests/e2e",
   webServer: externalBaseUrl ? undefined : {
     command: "node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 4179",
     url: baseURL,
