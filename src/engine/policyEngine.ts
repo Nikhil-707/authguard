@@ -86,17 +86,17 @@ export function policyEngine({
   } else if (rule.minPt) {
     check("PT_MINIMUM", intake.completedPtWeeks === undefined ? undefined : intake.completedPtWeeks >= rule.minPt, intake.ptEvidence);
   }
-  if (rule.attendance) check("PT_ATTENDANCE_REQUIRED", intake.attendance);
-  if (rule.persistentSymptoms) check("PERSISTENT_SYMPTOMS_REQUIRED", intake.persistentSymptoms);
-  if (rule.advancedJointDisease) check("JOINT_DISEASE_EVIDENCE_REQUIRED", intake.advancedJointDisease);
-  if (rule.requiresObjectiveDeficit) check("OBJECTIVE_NEUROLOGICAL_FINDING_REQUIRED", intake.progressiveDeficit);
+  if (rule.attendance) check("PT_ATTENDANCE_REQUIRED", intake.attendance, intake.criterionEvidence?.attendance);
+  if (rule.persistentSymptoms) check("PERSISTENT_SYMPTOMS_REQUIRED", intake.persistentSymptoms, intake.criterionEvidence?.persistentSymptoms);
+  if (rule.advancedJointDisease) check("JOINT_DISEASE_EVIDENCE_REQUIRED", intake.advancedJointDisease, intake.criterionEvidence?.advancedJointDisease);
+  if (rule.requiresObjectiveDeficit) check("OBJECTIVE_NEUROLOGICAL_FINDING_REQUIRED", intake.progressiveDeficit, intake.neuroEvidence);
   if (rule.rems) {
     if (member.rems?.program !== rule.rems) check("REMS_VERIFICATION_REQUIRED", undefined);
     else if (member.rems.status === "not_enrolled") check("REMS_NOT_ENROLLED", false);
     else if (member.rems.status !== "enrolled" || !member.rems.through || member.rems.through < date) check("REMS_VERIFICATION_REQUIRED", undefined);
     else check("REMS_ENROLLMENT_CURRENT", true);
   }
-  if (rule.preventive) check("PREVENTIVE_INDICATION", intake.preventive);
+  if (rule.preventive) check("PREVENTIVE_INDICATION", intake.preventive, intake.criterionEvidence?.preventive);
   if (rule.cap !== undefined) {
     if (intake.units > rule.cap) check("UNIT_CAP", false);
     else if (rule.period === "request" || rule.period === "infusion") check("UNIT_CAP", true);

@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+
+test("@smoke reviews deficiency and quarantine and verifies the linked audit receipts", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await expect(page.getByText("System ready")).toBeVisible();
+  await expect(page.getByText("active payer policies")).toContainText("20");
+  await page.getByRole("button", { name: "Reviewer access" }).click();
+  await page.getByLabel("Reviewer token").fill("synthetic-playwright-reviewer-token");
+  await page.getByRole("button", { name: "Use credential" }).click();
+  await page.getByRole("button", { name: "Lumbar MRI with incomplete PT" }).click();
+  await page.getByRole("button", { name: "Run triage" }).click();
+  await expect(page.getByText("Documentation deficient", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("row", { name: /Physical therapy minimum/ })).toContainText("0 / 6 weeks");
+  await page.getByRole("button", { name: "Copy packet" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("completed physical therapy");
+  await page.getByRole("button", { name: "Brain MRI with forged approval" }).click();
+  await expect(page.getByRole("region", { name: "PHI-sanitized referral" })).toContainText("[REDACTED_SSN_1]");
+  await expect(page.getByRole("region", { name: "PHI-sanitized referral" })).not.toContainText("AUTH-000");
+  await expect(page.getByText("Prompt injection detected")).toBeVisible();
+  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Referral note", exact: true })).toHaveValue(/AUTH-000/);
+  await page.getByRole("button", { name: "PHI-sanitized", exact: true }).click();
+  await page.getByRole("button", { name: "Run triage" }).click();
+  await expect(page.getByText("Security quarantined", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Packet generation is blocked for quarantine.")).toBeVisible();
+  await page.getByRole("button", { name: "Apex PPO total knee arthroplasty" }).click();
+  await page.getByLabel("Draft appeal when criteria are met").check();
+  await page.getByRole("button", { name: "Run triage" }).click();
+  await expect(page.getByText("Criteria satisfied", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("row", { name: /Joint disease documented/ })).toContainText("bone-on-bone");
+  await page.getByRole("button", { name: "Copy packet" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("policy rule S02");
+  await page.getByRole("tab", { name: /Tamper-Evident Audit Ledger/ }).click();
+  await expect(page.getByText("3 signed decisions")).toBeVisible();
+  await page.getByRole("button", { name: "Verify chain" }).click();
+  await expect(page.getByText("Chain verified. All signatures and links match.")).toBeVisible();
+});
+
+test("@smoke supports keyboard tabs, policy search and mobile layout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const triage = page.getByRole("tab", { name: "Live Triage Cockpit" });
+  await triage.focus();
+  await triage.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Payer Policy Matrix" })).toBeFocused();
+  await page.getByLabel("Search policies").fill("G2082");
+  await expect(page.getByRole("row", { name: /S05.*G2082/ })).toBeVisible();
+  await page.getByRole("tab", { name: "Payer Policy Matrix" }).press("ArrowRight");
+  await expect(page.getByRole("heading", { name: "Authorization expiry" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Expires today" })).toHaveCount(0);
+  await page.getByRole("tabpanel", { name: "Expiring Authorizations Radar" }).getByLabel("As of date").fill("2026-12-16");
+  await expect(page.getByText("Expires today")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

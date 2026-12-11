@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loadFixtures } from "../../../data/fixtures";
+import { syncAuditReceipt } from "../../../data/auditStore";
 import { isDate } from "../../../domain/types";
 import { hashSchema } from "../../../engine/auditLedger";
 import { diagnosisPattern, procedurePattern } from "../../../engine/clinicalParser";
@@ -38,5 +39,5 @@ export const POST = withReviewer(({ body, ledger, scope }) => {
     fingerprint: ledger.fingerprint({ note, memberId, form, appeal, chainId, scope, policyVersion: fixtures.version }),
     determination: result.determination,
   });
-  return apiResult({ ...result, ...audit });
+  return apiResult({ ...result, ...audit, storage: syncAuditReceipt(audit.auditEntry, scope) });
 }, 180_000);

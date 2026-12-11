@@ -4,13 +4,16 @@ import type { AuditLogEntry } from "../engine/auditLedger";
 import type { StructuredOverrides } from "../engine/clinicalParser";
 import type { TriageDetermination } from "../domain/types";
 import type { RedactionManifest } from "../security/phiFirewall";
+import type { assessIntake } from "../engine/triage";
 
-interface TriageResponse {
+export interface TriageResponse {
   auditEntry: AuditLogEntry;
   clientIdempotencyCache: string;
   replayed: boolean;
   determination: TriageDetermination;
   redactionManifest: RedactionManifest;
+  review?: ReturnType<typeof assessIntake>["review"];
+  storage: "session_only" | "synced" | "sync_unavailable";
   packet?: { kind: string; checklist: string[]; letter: string };
 }
 
@@ -32,7 +35,10 @@ export function createTriageSession(reviewerToken: string, chainId = crypto.rand
         method: "POST", headers,
         body: JSON.stringify({ ...input, chainId, prevHash, clientIdempotencyCache: continuation }),
       });
-      if (!response.ok) throw new Error("TRIAGE_REQUEST_FAILED_" + response.status);
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw new Error(typeof failure?.error === "string" ? failure.error : "TRIAGE_REQUEST_FAILED_" + response.status);
+      }
       const result: TriageResponse = await response.json();
       const entry = result.auditEntry;
       if (entry.chainId !== chainId || entry.requestRef !== input.requestRef) throw new Error("TRIAGE_RESPONSE_MISMATCH");

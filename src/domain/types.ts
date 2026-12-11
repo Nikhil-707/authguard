@@ -26,6 +26,7 @@ export interface ClinicalIntake {
   attendance?: boolean;
   persistentSymptoms?: boolean;
   advancedJointDisease?: boolean;
+  criterionEvidence?: Partial<Record<"attendance" | "persistentSymptoms" | "advancedJointDisease" | "preventive", readonly [number, number]>>;
 }
 
 export interface PolicyRule {

@@ -16,11 +16,13 @@ export function packetGenerator(determination: TriageDetermination, appeal = fal
   const appealAvailable = ["CRITERIA_SATISFIED", "FAST_TRACK_APPROVED"].includes(determination.verdict);
   if (appeal && appealAvailable) {
     const supported = determination.criteria.filter(({ status }) => status === "pass" || status === "waived");
+    const checklist = supported.map(({ code, status }) => code.replaceAll("_", " ").toLowerCase() + " (" + status + ")");
     return {
       kind: "MEDICAL_NECESSITY_APPEAL" as const,
-      checklist: supported.map(({ code, status }) => code.replaceAll("_", " ").toLowerCase() + " (" + status + ")"),
+      checklist,
       letter: "Dear Utilization Review Team,\nPlease reconsider the determination based on the documented criteria under policy rule "
-        + (determination.ruleId ?? "on file") + ". The attached checklist identifies the supporting findings. Reviewer confirmation and verified denial details are required before sending.",
+        + (determination.ruleId ?? "on file") + ".\n" + checklist.map((item) => "- " + item).join("\n")
+        + "\nReviewer confirmation and verified denial details are required before sending.",
     };
   }
   const missing = determination.criteria.filter(({ status }) => status === "fail" || status === "unknown");

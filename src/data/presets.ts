@@ -43,3 +43,10 @@ export const supplementalRules: readonly PolicyRule[] = [
   { id: "S05", payer: "MEDICAID SYNTHETIC", code: "G2082", diagnoses: ["F33.2"], from: "2026-01-01",
     cap: 12, period: "request", action: "REVIEW" },
 ];
+
+export const syntheticAuthorizations = [
+  { reference: "AUTH-DEMO-014", payer: "Alder Lantern Health", procedure: "72148", expiresOn: "2026-12-09" },
+  { reference: "AUTH-DEMO-021", payer: "Copper Finch Assurance", procedure: "73721", expiresOn: "2026-12-16" },
+  { reference: "AUTH-DEMO-028", payer: "Apex PPO", procedure: "27447", expiresOn: "2026-12-29" },
+  { reference: "AUTH-DEMO-031", payer: "Juniper Kite Benefits", procedure: "J2323", expiresOn: "2027-01-22" },
+] as const;

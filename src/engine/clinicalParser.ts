@@ -39,6 +39,11 @@ export function clinicalParser(safeText: string, form: StructuredOverrides = {})
   const neuroContext = neuro ? safeText.slice(safeText.lastIndexOf("\n", neuro.index) + 1, neuro.index).split(/[.!?]/).at(-1) : "";
   const excluded = /\b(?:denies|no|not|without|possible|if|rule out|history of|family history)(?:\s+(?:any|a|evidence|signs|of|reported|documented|current|objective|for|was|has)){0,6}\s*$/i.test(neuroContext ?? "");
   const screenDate = /\blast screening mammogram (?:was|on)\s+(\d{4}-\d{2}-\d{2})/i.exec(safeText)?.[1];
+  const attendance = /(?<!\bno )\b(?:attendance log|PT attendance record)(?: and discharge summary)?(?: (?:is|was|are|were))? attached\b/i.exec(safeText);
+  const persistentSymptoms = /\bpersistent symptoms despite PT\b/i.exec(safeText);
+  const jointDisease = /\bend-stage osteoarthritis with bone-on-bone joint loss\b/i.exec(safeText);
+  const screeningRisk = /\basymptomatic,?\s+average-risk\b/i.exec(safeText);
+  const preventive = /\broutine bilateral screening\b/i.test(safeText) && Boolean(screeningRisk);
 
   return {
     serviceDate: dos && isDate(dos) ? dos : undefined,
@@ -51,11 +56,16 @@ export function clinicalParser(safeText: string, form: StructuredOverrides = {})
     ptEvidence: noPt ? range(noPt) : pt ? range(pt) : undefined,
     progressiveDeficit: Boolean(neuro && objective && !excluded),
     neuroEvidence: neuro && objective && !excluded ? range(neuro) : undefined,
-    preventive: /\b(?:routine bilateral screening|routine bilateral screening mammogram)\b/i.test(safeText)
-      && /\basymptomatic,?\s+average-risk\b/i.test(safeText),
+    preventive,
     lastScreening: screenDate && isDate(screenDate) ? screenDate : undefined,
-    attendance: /\b(?:attendance log|PT attendance record)\b.{0,40}\battached\b/i.test(safeText),
-    persistentSymptoms: /\bpersistent symptoms despite PT\b/i.test(safeText),
+    attendance: Boolean(attendance),
+    persistentSymptoms: Boolean(persistentSymptoms),
     advancedJointDisease: /\bend-stage osteoarthritis\b/i.test(safeText) && /\bbone-on-bone\b/i.test(safeText),
+    criterionEvidence: {
+      attendance: attendance ? range(attendance) : undefined,
+      persistentSymptoms: persistentSymptoms ? range(persistentSymptoms) : undefined,
+      advancedJointDisease: jointDisease ? range(jointDisease) : undefined,
+      preventive: preventive && screeningRisk ? range(screeningRisk) : undefined,
+    },
   };
 }
