@@ -1,32 +1,16 @@
-import { z } from "zod";
+import { IDEMPOTENCY_HEADER, idempotencyKeySchema, triageInputSchema, triageResponseSchema } from "../../../contracts/triage";
 import { loadFixtures } from "../../../data/fixtures";
 import { syncAuditReceipt } from "../../../data/auditStore";
-import { isDate } from "../../../domain/types";
-import { hashSchema } from "../../../engine/auditLedger";
-import { diagnosisPattern, procedurePattern } from "../../../engine/clinicalParser";
 import { assessIntake } from "../../../engine/triage";
-import { apiResult, withReviewer } from "../boundary";
+import { apiResult, TRIAGE_BODY_LIMIT, withReviewer } from "../boundary";
 
 export const runtime = "nodejs";
 
-const input = z.strictObject({
-  note: z.string().max(24_000).refine((note) => note.trim().length > 0),
-  memberId: z.string().trim().regex(/^[\w-]{1,40}$/).optional(),
-  form: z.strictObject({
-    serviceDate: z.string().refine(isDate).optional(),
-    payer: z.string().trim().min(1).max(100).optional(),
-    procedure: z.string().trim().toUpperCase().regex(procedurePattern).optional(),
-    diagnoses: z.array(z.string().trim().toUpperCase().regex(diagnosisPattern)).min(1).max(16).optional(),
-    units: z.number().int().positive().optional(),
-  }).optional(),
-  appeal: z.boolean().optional(),
-  chainId: z.uuid(), requestRef: z.uuid(),
-  prevHash: hashSchema.nullable().optional(), expectedPolicyVersion: hashSchema.optional(),
-  clientIdempotencyCache: z.string().min(1).max(20_000).optional(),
-});
-
-export const POST = withReviewer(({ body, ledger, scope }) => {
-  const parsed = input.safeParse(body);
+export const POST = withReviewer(async ({ body, headers, ledger, scope }) => {
+  const keyHeader = headers.get(IDEMPOTENCY_HEADER);
+  const idempotencyKey = keyHeader === null ? undefined : idempotencyKeySchema.safeParse(keyHeader);
+  if (idempotencyKey && !idempotencyKey.success) return apiResult({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
+  const parsed = triageInputSchema.safeParse(body);
   if (!parsed.success) return apiResult({ error: "INVALID_TRIAGE_INPUT" }, 400);
   const { note, memberId, form, appeal, chainId, requestRef, prevHash, clientIdempotencyCache, expectedPolicyVersion } = parsed.data;
   const fixtures = loadFixtures();
@@ -34,10 +18,19 @@ export const POST = withReviewer(({ body, ledger, scope }) => {
     return apiResult({ error: "POLICY_VERSION_CONFLICT" }, 409);
   }
   const result = assessIntake({ note, memberId, form, appeal }, fixtures);
+  const operationKey = idempotencyKey
+    ? ledger.fingerprint({ purpose: "triage-operation-key", scope, chainId, key: idempotencyKey.data })
+    : undefined;
   const audit = ledger.append({
-    chainId, requestRef, prevHash, token: clientIdempotencyCache, scope,
-    fingerprint: ledger.fingerprint({ note, memberId, form, appeal, chainId, scope, policyVersion: fixtures.version }),
+    chainId, requestRef, prevHash, token: clientIdempotencyCache, scope, operationKey,
+    fingerprint: ledger.fingerprint({
+      note, memberId, form, appeal, chainId, scope, policyVersion: fixtures.version,
+      ...(operationKey && { operationKey, requestRef, decisionVersion: 1 }),
+    }),
     determination: result.determination,
   });
-  return apiResult({ ...result, ...audit, storage: syncAuditReceipt(audit.auditEntry, scope) });
-}, 180_000);
+  const storage = await syncAuditReceipt(audit.auditEntry, scope, operationKey);
+  if (storage === "conflict") return apiResult({ error: "IDEMPOTENCY_CONFLICT" }, 409);
+  if (operationKey && storage === "sync_unavailable") return apiResult({ error: "AUDIT_STORAGE_UNAVAILABLE" }, 503);
+  return apiResult(triageResponseSchema.parse({ ...result, ...audit, storage }));
+}, TRIAGE_BODY_LIMIT);

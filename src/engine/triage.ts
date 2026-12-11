@@ -1,12 +1,12 @@
-import { loadFixtures } from "../data/fixtures";
-import { injectionGuard } from "../security/injectionGuard";
-import { phiFirewall } from "../security/phiFirewall";
-import { clinicalParser, type StructuredOverrides } from "./clinicalParser";
-import { packetGenerator } from "./packetGenerator";
-import { policyEngine } from "./policyEngine";
+import type { MemberRecord, PolicyRule } from "../domain/types.ts";
+import { injectionGuard } from "../security/injectionGuard.ts";
+import { phiFirewall } from "../security/phiFirewall.ts";
+import { clinicalParser, type StructuredOverrides } from "./clinicalParser.ts";
+import { packetGenerator } from "./packetGenerator.ts";
+import { policyEngine } from "./policyEngine.ts";
 
 export function assessIntake(input: { note: string; memberId?: string; form?: StructuredOverrides; appeal?: boolean },
-  fixtures: ReturnType<typeof loadFixtures> = loadFixtures()) {
+  fixtures: { readonly members: readonly MemberRecord[]; readonly rules: readonly PolicyRule[]; readonly version: string }) {
   const sanitized = phiFirewall(input.note);
   const { safeText, findings } = injectionGuard(sanitized.text);
   const intake = clinicalParser(safeText, input.form);

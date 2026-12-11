@@ -1,4 +1,4 @@
-import type { TriageDetermination } from "../domain/types";
+import type { TriageDetermination } from "../domain/types.ts";
 
 const requests: Record<string, string> = {
   PT_MINIMUM: "Provide documentation of completed physical therapy and attendance dates, or evidence supporting a policy exception.",

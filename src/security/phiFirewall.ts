@@ -9,6 +9,7 @@ const patterns = {
 };
 
 type Category = keyof typeof patterns;
+export const redactionCategories = Object.freeze(Object.keys(patterns) as Category[]);
 type Offset = readonly [number, number];
 export interface RedactionManifest {
   redactions: { category: Category; replacement: string; originalRange: Offset; sanitizedRange: Offset }[];

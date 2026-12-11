@@ -2,6 +2,7 @@
   "name": "authguard-prior-auth",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=24"
   },
@@ -12,6 +13,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
+    "test": "npm run test:unit",
     "test:coverage": "vitest run --coverage",
     "test:smoke": "playwright test --project=chromium --grep @smoke"
   },

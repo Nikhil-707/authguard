@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { POST as verify } from "../../src/app/api/audit/verify/route";
 import { POST as triage } from "../../src/app/api/triage/route";
 import { stage3Presets } from "../../src/data/presets";
+import { loadFixtures } from "../../src/data/fixtures";
 import type { AuditLogEntry } from "../../src/engine/auditLedger";
 import { assessIntake } from "../../src/engine/triage";
 
@@ -48,7 +49,7 @@ it("matches all eight exact golden dispositions and verifies a single linked API
     }));
     expect(response.status, preset.id).toBe(200);
     const body = await response.json();
-    const direct = assessIntake(preset);
+    const direct = assessIntake(preset, loadFixtures());
     for (const result of [body, direct]) {
       expect(result.determination.verdict, preset.id).toBe(golden.verdict);
       expect(result.determination.ruleId).toBe(golden.rule);

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isDate, payerKey, type MemberRecord, type PolicyRule } from "../domain/types";
-import { supplementalMembers, supplementalRules } from "./presets";
+import { isDate, payerKey, type MemberRecord, type PolicyRule } from "../domain/types.ts";
+import { supplementalMembers, supplementalRules } from "./presets.ts";
 
 function records(text: string): Record<string, string>[] {
   const source = text.trim();

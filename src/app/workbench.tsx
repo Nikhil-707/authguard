@@ -7,6 +7,7 @@ import {
   ScanLine, Search, ShieldCheck, ShieldAlert, SquareStack,
 } from "lucide-react";
 import { stage3Presets, syntheticAuthorizations } from "../data/presets";
+import { healthResponseSchema, policiesResponseSchema, type PoliciesResponse } from "../contracts/status";
 import type { Check as Criterion, PolicyRule, Verdict } from "../domain/types";
 import type { AuditLogEntry } from "../engine/auditLedger";
 import { clinicalParser } from "../engine/clinicalParser";
@@ -69,6 +70,8 @@ function errorLabel(error: unknown) {
     PREDECESSOR_CONFLICT: "The audit predecessor does not match the signed session head.",
     AUDIT_CHAIN_LIMIT: "This session has reached 500 signed decisions. Start a new session to continue.",
     AUDIT_SCHEMA_CONFLICT: "This session uses an older receipt format. Start a new session to continue.",
+    AUDIT_STORAGE_UNAVAILABLE: "The audit store is unavailable. Retry this request after storage is restored.",
+    RATE_LIMITED: "Request limit reached. Wait and try again.",
   };
   return labels[code] ?? "Unable to complete the request. Check the connection and try again.";
 }
@@ -86,7 +89,7 @@ export function Workbench() {
   const [health, setHealth] = useState("checking");
   const [policyResponse, setPolicyResponse] = useState<{
     asOf: string;
-    snapshot?: { activeCount: number; policies: (PolicyRule & { active: boolean })[] };
+    snapshot?: PoliciesResponse;
   }>();
   const [access, setAccess] = useState(false);
   const [appeal, setAppeal] = useState(false);
@@ -101,7 +104,7 @@ export function Workbench() {
   const snapshot = currentPolicy?.snapshot;
   const policyFailed = Boolean(currentPolicy && !snapshot);
   const session = useRef<ReturnType<typeof createTriageSession> | null>(null);
-  const requestRef = useRef<string | null>(null);
+  const pendingRequest = useRef<{ requestRef: string; expectedPolicyVersion?: string } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const preview = useMemo(() => {
@@ -114,7 +117,7 @@ export function Workbench() {
     const abort = new AbortController();
     fetch("/api/health", { signal: abort.signal })
       .then((response) => response.json())
-      .then((body) => setHealth(body.status ?? "degraded"))
+      .then((body: unknown) => { if (!abort.signal.aborted) setHealth(healthResponseSchema.parse(body).status); })
       .catch(() => { if (!abort.signal.aborted) setHealth("degraded"); });
     return () => abort.abort();
   }, []);
@@ -127,7 +130,12 @@ export function Workbench() {
         if (!response.ok) throw Error("POLICY_LOAD_FAILED");
         return response.json();
       })
-      .then((body) => { if (!abort.signal.aborted) setPolicyResponse({ asOf: snapshotDate, snapshot: body }); })
+      .then((body: unknown) => {
+        if (abort.signal.aborted) return;
+        const snapshot = policiesResponseSchema.parse(body);
+        if (snapshot.asOf !== snapshotDate) throw Error("POLICY_DATE_MISMATCH");
+        setPolicyResponse({ asOf: snapshotDate, snapshot });
+      })
       .catch(() => { if (!abort.signal.aborted) setPolicyResponse({ asOf: snapshotDate }); });
     return () => abort.abort();
   }, [snapshotDate]);
@@ -136,7 +144,7 @@ export function Workbench() {
     setResult(undefined);
     setFailure("");
     setNotice("");
-    requestRef.current = null;
+    pendingRequest.current = null;
   }
 
   function loadPreset(id: string) {
@@ -170,16 +178,16 @@ export function Workbench() {
     setFailure("");
     setNotice("");
     setResult(undefined);
-    requestRef.current ??= crypto.randomUUID();
+    pendingRequest.current ??= { requestRef: crypto.randomUUID(), expectedPolicyVersion: snapshot?.version };
     try {
       const response = await session.current.submit({
         note, memberId: memberId.trim() || undefined, form: { serviceDate: date },
-        requestRef: requestRef.current, appeal,
+        ...pendingRequest.current, appeal,
       });
       setResult(response);
       setChain(session.current.getEntries());
       setVerification("");
-      requestRef.current = null;
+      pendingRequest.current = null;
     } catch (error) {
       setFailure(errorLabel(error));
     } finally {
@@ -199,20 +207,38 @@ export function Workbench() {
     setNotice("Credential loaded for this tab. Run triage to continue.");
   }
 
-  async function verifyChain() {
+  async function verifyChain(simulateTamper = false) {
     const activeSession = session.current;
     if (!activeSession || verifying) return;
     const head = activeSession.getHead();
     const isCurrent = () => session.current === activeSession && activeSession.getHead() === head;
     setVerifying(true);
     try {
-      const verified = await activeSession.verify();
-      if (isCurrent()) setVerification(verified.valid ? "Chain verified. All signatures and links match." : "Chain integrity check failed.");
+      const verified = await activeSession.verify(simulateTamper);
+      if (!isCurrent()) return;
+      if (simulateTamper) {
+        setVerification(!verified.valid && verified.reason === "INVALID_AUDIT_ENTRY"
+          ? "Tampering detected at receipt " + ((verified.failedIndex ?? 0) + 1) + ". The original ledger is intact."
+          : "The verifier did not detect the simulated change.");
+      } else {
+        setVerification(verified.valid ? "Chain verified. All signatures and links match." : "Chain integrity check failed.");
+      }
     } catch {
       if (isCurrent()) setVerification("Audit verification is unavailable. The session receipts are retained.");
     } finally {
       setVerifying(false);
     }
+  }
+
+  function downloadAudit() {
+    if (!session.current || !chain.length) return;
+    const exportData = session.current.exportAudit();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(exportData, null, 2) + "\n"], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "authguard-audit-" + exportData.chainId + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   async function copy(value: string, label: string) {
@@ -347,7 +373,8 @@ export function Workbench() {
         </div>
         <div id="panel-2" role="tabpanel" aria-labelledby="view-2" hidden={tab !== 2}><Radar date={radarDate} setDate={setRadarDate} /></div>
         <div id="panel-3" role="tabpanel" aria-labelledby="view-3" hidden={tab !== 3}>
-          <Ledger chain={chain} message={verification} verifying={verifying} verify={verifyChain} />
+          <Ledger chain={chain} message={verification} verifying={verifying}
+            verify={() => verifyChain()} simulate={() => verifyChain(true)} download={downloadAudit} />
         </div>
         <footer className="workspace-footer"><ShieldCheck size={15} /> AuthGuard <span>Local policy evaluation · Signed SHA-256 receipts</span></footer>
       </div>
@@ -475,12 +502,19 @@ function Radar({ date, setDate }: { date: string; setDate: (date: string) => voi
   </section>;
 }
 
-function Ledger({ chain, message, verifying, verify }: { chain: AuditLogEntry[]; message: string; verifying: boolean; verify: () => void }) {
+function Ledger({ chain, message, verifying, verify, simulate, download }: {
+  chain: AuditLogEntry[]; message: string; verifying: boolean;
+  verify: () => void; simulate: () => void; download: () => void;
+}) {
   return <section className="panel secondary-panel">
     <div className="panel-heading"><div className="panel-icon"><Fingerprint size={20} /></div>
       <div><h2>Session audit receipts</h2><p>{chain.length} signed {chain.length === 1 ? "decision" : "decisions"}</p></div>
-      <button className="button primary small" type="button" disabled={!chain.length || verifying} onClick={verify}>
-        <ShieldCheck size={16} /> {verifying ? "Verifying…" : "Verify chain"}</button>
+      <div className="ledger-actions">
+        <button className="button subtle small" type="button" disabled={!chain.length} onClick={download}>Export JSON</button>
+        <button className="button subtle small" type="button" disabled={!chain.length || verifying} onClick={simulate}>Simulate Tamper Attack</button>
+        <button className="button primary small" type="button" disabled={!chain.length || verifying} onClick={verify}>
+          <ShieldCheck size={16} /> {verifying ? "Verifying…" : "Verify chain"}</button>
+      </div>
     </div>
     <div className="panel-body">
       {message && <p role="status" className="notice">{message}</p>}

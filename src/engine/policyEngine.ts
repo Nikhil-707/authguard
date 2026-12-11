@@ -1,5 +1,5 @@
-import { payerKey, type Check, type ClinicalIntake, type MemberRecord, type PolicyRule, type TriageDetermination } from "../domain/types";
-import { eligibilityEvaluator } from "./eligibilityEvaluator";
+import { payerKey, type Check, type ClinicalIntake, type MemberRecord, type PolicyRule, type TriageDetermination } from "../domain/types.ts";
+import { eligibilityEvaluator } from "./eligibilityEvaluator.ts";
 
 function diagnosisMatches(pattern: string, diagnosis: string): boolean {
   if (pattern.endsWith("*")) return diagnosis.startsWith(pattern.slice(0, -1));

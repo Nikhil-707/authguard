@@ -180,3 +180,10 @@ table td { color: #c8d6e7; }
   .review-summary { grid-template-columns: 1fr; }
   .input-grid { gap: 7px; }
 }
+
+.ledger-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}

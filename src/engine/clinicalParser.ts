@@ -1,4 +1,4 @@
-import { isDate, payerKey, type ClinicalIntake } from "../domain/types";
+import { isDate, payerKey, type ClinicalIntake } from "../domain/types.ts";
 
 export const procedurePattern = /^(?:\d{5}|[A-Z]\d{4})(?:-[A-Z0-9]{1,8})?$/;
 export const diagnosisPattern = /^[A-Z]\d[A-Z0-9](?:\.[A-Z0-9]{1,4})?$/;

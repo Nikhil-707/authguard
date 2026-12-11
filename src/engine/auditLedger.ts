@@ -1,26 +1,12 @@
 import { createHash, createHmac, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import { z } from "zod";
-import type { TriageDetermination } from "../domain/types";
+import type { TriageDetermination } from "../domain/types.ts";
 
-export const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
-export const MAX_AUDIT_ENTRIES = 500;
+import { auditEntrySchema, hashSchema, MAX_AUDIT_ENTRIES, type AuditLogEntry } from "../contracts/audit.ts";
+export { auditEntrySchema, hashSchema, MAX_AUDIT_ENTRIES, type AuditLogEntry } from "../contracts/audit.ts";
 const idSchema = z.uuid();
-const auditEntryFields = {
-  chainId: idSchema, sequence: z.number().int().nonnegative(),
-  prevHash: hashSchema.nullable(), requestRef: idSchema,
-  verdict: z.enum(["FAST_TRACK_APPROVED", "CRITERIA_SATISFIED", "DOCUMENTATION_DEFICIENT", "INELIGIBLE_MEMBER",
-    "OBSOLETE_CODE_REDIRECT", "SECURITY_QUARANTINED", "ESCALATE_UNKNOWN_CPT"]),
-  policyVersion: hashSchema, ruleId: z.string().regex(/^[RS]\d{2}$/).optional(),
-  reasonCodes: z.array(z.string().regex(/^[A-Z_]{2,64}$/)).max(30),
-  keyId: z.string().regex(/^[a-f0-9]{16}$/), hash: hashSchema, signature: z.string().regex(/^[\w-]{86}$/),
-};
-export const auditEntrySchema = z.discriminatedUnion("schemaVersion", [
-  z.strictObject({ schemaVersion: z.literal(1), ...auditEntryFields }),
-  z.strictObject({ schemaVersion: z.literal(2), scopeBinding: hashSchema, ...auditEntryFields }),
-]);
-export type AuditLogEntry = z.infer<typeof auditEntrySchema>;
 
-const replayItem = z.strictObject({ fingerprint: hashSchema, entry: auditEntrySchema });
+const replayItem = z.strictObject({ fingerprint: hashSchema, operationKey: hashSchema.optional(), entry: auditEntrySchema });
 const replaySchema = z.strictObject({
   chainId: idSchema, scope: hashSchema, recent: z.array(replayItem).min(1).max(8),
 });
@@ -87,15 +73,16 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
 
   function append(args: {
     chainId: string; scope: string; requestRef: string; prevHash?: string | null; token?: string;
-    fingerprint: string; determination: TriageDetermination;
+    fingerprint: string; operationKey?: string; determination: TriageDetermination;
   }) {
     const state = args.token ? decode(args.token) : { chainId: args.chainId, scope: args.scope, recent: [] };
     if (state.chainId !== args.chainId || state.scope !== args.scope) throw new AuditConflict("INVALID_CONTINUATION_SCOPE");
     const previous = state.recent.at(-1)?.entry;
     if (previous?.schemaVersion === 1) throw new AuditConflict("AUDIT_SCHEMA_CONFLICT");
-    const replay = state.recent.find(({ entry }) => entry.requestRef === args.requestRef);
+    const replay = state.recent.find(({ entry, operationKey }) =>
+      entry.requestRef === args.requestRef || (args.operationKey !== undefined && operationKey === args.operationKey));
     if (replay) {
-      if (replay.fingerprint !== args.fingerprint ||
+      if (replay.operationKey !== args.operationKey || replay.fingerprint !== args.fingerprint ||
           (args.prevHash !== undefined && args.prevHash !== replay.entry.prevHash && args.prevHash !== previous?.hash)) {
         throw new AuditConflict("IDEMPOTENCY_CONFLICT");
       }
@@ -107,17 +94,19 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
     const sequence = previous ? previous.sequence + 1 : 0;
     if (sequence >= MAX_AUDIT_ENTRIES) throw new AuditConflict("AUDIT_CHAIN_LIMIT");
     const payload = {
-      schemaVersion: 2 as const, scopeBinding: bindScope(args.chainId, args.scope),
+      ...(args.operationKey ? { schemaVersion: 3, operationBinding: args.fingerprint } : { schemaVersion: 2 }),
+      scopeBinding: bindScope(args.chainId, args.scope),
       chainId: args.chainId, sequence,
       prevHash: previous?.hash ?? null, requestRef: args.requestRef, verdict: args.determination.verdict,
       policyVersion: args.determination.policyVersion, ruleId: args.determination.ruleId,
       reasonCodes: [...new Set(args.determination.criteria.map(({ code }) => code))].sort(), keyId,
     };
-    const hash = digest("authguard:audit-entry:v2", payload);
+    const hash = digest("authguard:audit-entry:v" + payload.schemaVersion, payload);
     const entry = auditEntrySchema.parse({
       ...payload, hash, signature: sign(null, Buffer.from(hash, "hex"), privateKey).toString("base64url"),
     });
-    const encoded = Buffer.from(canonical({ ...state, recent: [...state.recent, { entry, fingerprint: args.fingerprint }].slice(-8) })).toString("base64url");
+    const replayItem = { entry, fingerprint: args.fingerprint, operationKey: args.operationKey };
+    const encoded = Buffer.from(canonical({ ...state, recent: [...state.recent, replayItem].slice(-8) })).toString("base64url");
     const signature = sign(null, Buffer.from("authguard:continuation:v1\0" + encoded), privateKey).toString("base64url");
     return { auditEntry: entry, clientIdempotencyCache: [encoded, signature, keyId].join("."), replayed: false };
   }
@@ -130,7 +119,7 @@ export function createAuditLedger(privatePem: string, priorPublicKeys: readonly 
           entry.prevHash !== head || !verifyEntry(entry)) {
         return { valid: false, head, failedIndex: index, reason: "INVALID_AUDIT_ENTRY" };
       }
-      if (scopeBinding !== undefined && (entry.schemaVersion !== 2 || entry.scopeBinding !== scopeBinding)) {
+      if (scopeBinding !== undefined && (entry.schemaVersion === 1 || entry.scopeBinding !== scopeBinding)) {
         return { valid: false, head, failedIndex: index, reason: "AUDIT_SCOPE_MISMATCH" };
       }
       head = entry.hash;

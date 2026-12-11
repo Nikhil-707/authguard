@@ -1,4 +1,4 @@
-import { isDate, payerKey, type MemberRecord, type TriageDetermination } from "../domain/types";
+import { isDate, payerKey, type MemberRecord, type TriageDetermination } from "../domain/types.ts";
 
 export function eligibilityEvaluator(date: string | undefined, payer: string | undefined, member: MemberRecord | undefined):
   { eligibility: TriageDetermination["eligibility"]; reason: string } {
