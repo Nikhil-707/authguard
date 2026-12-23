@@ -107,6 +107,8 @@ Run `npm run lint`, `npm run typecheck`, and `npm test`. To run the browser chec
 
 ### Test SQLite persistence locally
 
+![Local AuthGuard walkthrough: save a synthetic referral, restart the server, and reopen its review history](docs/media/local-save-restart.gif)
+
 Run `npm ci`, then `npm run dev:workspace`. Open [the local workspace](http://127.0.0.1:3100). Select **New simulation**, edit the synthetic inputs, and use **Save simulation**. Running a review also saves the inputs and adds the verdict to **Saved review history**. Restart the app and reopen the case to verify persistence. The database lives in `.authguard/workspace.sqlite` by default. The public demo uses temporary session history.
 
 In the local workspace, open **Expiring authorizations** to edit and save a sample authorization's expiration date. Change **As of date** to see how the saved expiration affects its status. Try saving December 11, 2026 for **AUTH-DEMO-014**. With **As of date** set to December 11, the row reads **Expires today**. With December 12, it reads **Expired**. Restart and confirm the saved date remains. Local reviews archive the exact payer rule set used, keyed by its version. The Payer Rules view shows the current published rules.
