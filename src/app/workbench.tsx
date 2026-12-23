@@ -450,10 +450,22 @@ export function Workbench() {
                     <button type="button" className="button subtle" disabled={!validSimulation || busy || saving} onClick={saveDraft}>
                       {saving ? "Saving…" : "Save simulation"}
                     </button>
-                    <details>
-                      <summary>Saved review history</summary>
-                      <ul>{history.find((item) => item.slot === activeSimulation)?.reviews.map((review) =>
-                        <li key={review.requestRef}>{simulationScenarios[review.simulation.scenario].label}: {verdictLabels[review.verdict][0]} (policy {review.policyVersion})</li>)}</ul>
+                    <details className="saved-review-history" open>
+                      <summary><span>Saved review history</span><span className="history-count">{history.find((item) => item.slot === activeSimulation)?.reviews.length ?? 0} reviews</span></summary>
+                      <div className="saved-review-list">
+                        {(history.find((item) => item.slot === activeSimulation)?.reviews ?? []).map((review, index) => {
+                          const [verdict, detail] = verdictLabels[review.verdict];
+                          return <div className="saved-review-item" key={review.requestRef}>
+                            <div className="saved-review-index">{String(index + 1).padStart(2, "0")}</div>
+                            <div className="saved-review-body">
+                              <div className="saved-review-heading"><strong>{simulationScenarios[review.simulation.scenario].label}</strong><span className={`saved-review-status ${review.verdict.toLowerCase()}`}>{verdict}</span></div>
+                              <p>{detail}</p>
+                              <span className="saved-review-meta">Policy snapshot · {review.policyVersion}</span>
+                            </div>
+                          </div>;
+                        })}
+                        {!history.find((item) => item.slot === activeSimulation)?.reviews.length && <p className="saved-review-empty">Your completed reviews will appear here, with the decision and policy snapshot used.</p>}
+                      </div>
                     </details>
                   </>}
                   <div className="input-grid">

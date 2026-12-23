@@ -185,6 +185,25 @@ table tbody th { font-weight: 650; }
 .access-dialog h2 { margin-top: 9px; }
 .access-dialog p { color: var(--muted); margin: 6px 0 15px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.saved-review-history { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; overflow: hidden; }
+.saved-review-history summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 13px; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink); list-style: none; }
+.saved-review-history summary::-webkit-details-marker { display: none; }
+.saved-review-history summary::before { content: "⌄"; color: var(--blue); font-size: 16px; transition: transform .16s ease; }
+.saved-review-history:not([open]) summary::before { transform: rotate(-90deg); }
+.saved-review-history summary span:first-of-type { margin-right: auto; }
+.history-count { color: var(--muted); font-size: 11px; font-weight: 600; }
+.saved-review-list { padding: 0 10px 10px; }
+.saved-review-item { display: flex; gap: 10px; padding: 10px 3px; border-top: 1px solid #e6ebf2; }
+.saved-review-index { display: grid; place-items: center; flex: 0 0 27px; height: 27px; border-radius: 8px; background: #e9f1fb; color: var(--blue); font-size: 11px; font-weight: 750; }
+.saved-review-body { min-width: 0; flex: 1; }
+.saved-review-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.saved-review-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-review-body p { margin: 3px 0 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.saved-review-meta { color: #7b8ba2; font-size: 10px; letter-spacing: .01em; }
+.saved-review-status { flex: none; padding: 3px 7px; border-radius: 999px; background: #e8f6ef; color: #176b4a; font-size: 10px; font-weight: 750; }
+.saved-review-status.documentation_deficient, .saved-review-status.ineligible_member, .saved-review-status.security_quarantined { background: #fff3e8; color: #a45118; }
+.saved-review-status.obsolete_code_redirect, .saved-review-status.escalate_unknown_cpt { background: #fff7d8; color: #7e6410; }
+.saved-review-empty { margin: 4px 3px 2px; color: var(--muted); font-size: 12px; }
 
 @media (max-width: 1080px) {
   .cockpit { grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); }
