@@ -6,6 +6,12 @@ A coordinator might see “PT ordered” in a lumbar MRI note and still need pro
 
 **Live demo:** [Open AuthGuard on Render](https://authguard-47ay.onrender.com/). A first visit after inactivity may take about a minute while the Free instance wakes up.
 
+## Watch the product demo
+
+[![Play the captioned AuthGuard demo](docs/media/authguard-demo-poster.webp)](https://raw.githubusercontent.com/Nikhil-707/authguard/main/docs/media/authguard-demo.webm)
+
+Follow one synthetic lumbar MRI referral through the evidence check, payer rules, authorization tracker, and signed audit history. The final scene shows both review outcomes reopening after a real restart of the local SQLite workspace.
+
 ## Try it locally
 
 Requires Node.js 24. Install the locked dependencies and start the workbench.
@@ -106,8 +112,6 @@ Dotted paths show deployment options that would require additional application w
 Run `npm run lint`, `npm run typecheck`, and `npm test`. To run the browser checks, build first, install Chromium with `npx playwright install chromium`, then run `npm run test:smoke`. [CI workflow](.github/workflows/ci.yml) · [Reviewer configuration](.env.example) · [Repository instructions](AGENTS.md)
 
 ### Test SQLite persistence locally
-
-![Local AuthGuard walkthrough: save a synthetic referral, restart the server, and reopen its review history](docs/media/local-save-restart.gif)
 
 Run `npm ci`, then `npm run dev:workspace`. Open [the local workspace](http://127.0.0.1:3100). Select **New simulation**, edit the synthetic inputs, and use **Save simulation**. Running a review also saves the inputs and adds the verdict to **Saved review history**. Restart the app and reopen the case to verify persistence. The database lives in `.authguard/workspace.sqlite` by default. The public demo uses temporary session history.
 
