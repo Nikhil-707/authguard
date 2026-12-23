@@ -4,6 +4,8 @@ AuthGuard helps referral coordinators spot avoidable prior authorization delays 
 
 A coordinator might see “PT ordered” in a lumbar MRI note and still need proof that six weeks of therapy were completed. An incomplete submission can lead to another round of requests and delay scheduling. In congressional testimony, the American Hospital Association estimated that prior authorization costs the U.S. health system about $35 billion a year. That figure describes the broader burden. AuthGuard focuses on the pre-submission work of checking coverage, evidence, and policy fit. [AHA congressional testimony](https://www.aha.org/testimony/2026-01-22-aha-statement-house-ec-subcommittee-hearing-lowering-health-care-costs#prior-authorization-and-coverage-denials)
 
+**Live demo:** [Open AuthGuard on Render](https://authguard-47ay.onrender.com/). A first visit after inactivity may take about a minute while the Free instance wakes up.
+
 ## Try it locally
 
 Requires Node.js 24. Install the locked dependencies and start the workbench.
