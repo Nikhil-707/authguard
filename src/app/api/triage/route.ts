@@ -1,3 +1,6 @@
+import { slotSchema } from "../../../contracts/workspace";
+import { openWorkspace } from "../../../data/workspaceStore";
+import { workspaceFile } from "../localWorkspace";
 import { demoTriageInputSchema, IDEMPOTENCY_HEADER, idempotencyKeySchema, triageInputSchema, triageResponseSchema } from "../../../contracts/triage";
 import { loadFixtures } from "../../../data/fixtures";
 import { stage3Presets } from "../../../data/presets";
@@ -13,6 +16,7 @@ export const POST = withReviewer(async ({ body, headers, ledger, scope, demo, au
   const idempotencyKey = keyHeader === null ? undefined : idempotencyKeySchema.safeParse(keyHeader);
   if (idempotencyKey && !idempotencyKey.success) return apiResult({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
   let intake: unknown = body;
+  let simulationDraft: Parameters<typeof simulationIntake>[0] | undefined;
   if (demo) {
     const request = demoTriageInputSchema.safeParse(body);
     if (!request.success) return apiResult({ error: "DEMO_PRESET_REQUIRED" }, 400);
@@ -21,6 +25,7 @@ export const POST = withReviewer(async ({ body, headers, ledger, scope, demo, au
     }
     if ("simulation" in request.data) {
       const { simulation, ...submission } = request.data;
+      simulationDraft = simulation;
       intake = { ...submission, ...simulationIntake(simulation) };
     } else {
       const { presetId, ...submission } = request.data;
@@ -51,5 +56,21 @@ export const POST = withReviewer(async ({ body, headers, ledger, scope, demo, au
   const storage = await syncAuditReceipt(audit.auditEntry, scope, operationKey, auditDatabase);
   if (storage === "conflict") return apiResult({ error: "IDEMPOTENCY_CONFLICT" }, 409);
   if (operationKey && storage === "sync_unavailable") return apiResult({ error: "AUDIT_STORAGE_UNAVAILABLE" }, 503);
+  const slotHeader = headers.get("x-authguard-workspace-slot");
+  if (slotHeader !== null) {
+    const slot = slotSchema.safeParse(slotHeader);
+    const filename = workspaceFile(headers);
+    if (!filename || headers.get("origin") !== "http://127.0.0.1:3100" || !slot.success || !simulationDraft) {
+      return apiResult({ error: "INVALID_WORKSPACE_REVIEW" }, 400);
+    }
+    const store = openWorkspace(filename);
+    try {
+      store.archivePolicy(fixtures.version, fixtures.rules);
+      if (!store.record(slot.data, { requestRef, simulation: simulationDraft,
+        verdict: result.determination.verdict, policyVersion: fixtures.version })) {
+        return apiResult({ error: "IDEMPOTENCY_CONFLICT" }, 409);
+      }
+    } finally { store.close(); }
+  }
   return apiResult(triageResponseSchema.parse({ ...result, ...audit, storage }));
 }, TRIAGE_BODY_LIMIT);

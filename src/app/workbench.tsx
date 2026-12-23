@@ -18,6 +18,7 @@ import { createTriageSession, type TriageResponse } from "./triageSession";
 import referralPhoto from "./referral-coordinators.webp";
 import policyPhoto from "./payer-review.webp";
 import expiryPhoto from "./renewal-planner.webp";
+import { expiryEditsSchema, workspaceSchema } from "../contracts/workspace";
 import { SimulationEditor } from "./SimulationEditor";
 
 const tabs = [
@@ -100,6 +101,9 @@ export function Workbench() {
   const [preset, setPreset] = useState<string>(stage3Presets[0].id);
   const [draftNote, setNote] = useState<string>(stage3Presets[0].note);
   const [draftMemberId, setMemberId] = useState<string>(stage3Presets[0].memberId);
+  const [workspace, setWorkspace] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [history, setHistory] = useState<ReturnType<typeof workspaceSchema.parse>>([]);
   const [simulations, setSimulations] = useState<Simulation[]>([]);
   const [activeSimulation, setActiveSimulation] = useState<number>();
   const [lastRuns, setLastRuns] = useState<Record<number, { scenario: string; label: string; previous?: string }>>({});
@@ -176,6 +180,44 @@ export function Workbench() {
     return () => abort.abort();
   }, [snapshotDate]);
 
+  useEffect(() => {
+    if (window.location.origin !== "http://127.0.0.1:3100") return;
+    const abort = new AbortController();
+    fetch("/api/workspace", { signal: abort.signal }).then(async (response) => {
+      if (response.status === 404) return;
+      if (!response.ok) throw new Error();
+      const saved = workspaceSchema.parse(await response.json());
+      const drafts: Simulation[] = [];
+      for (const item of saved) drafts[item.slot] = item.simulation;
+      setSimulations(drafts);
+      setHistory(saved);
+      setWorkspace(true);
+    }).catch(() => { if (!abort.signal.aborted) setFailure("Could not load the local workspace."); });
+    return () => abort.abort();
+  }, []);
+
+  async function saveSimulation(slot: number, draft: Simulation) {
+    const response = await fetch("/api/workspace", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slot, simulation: draft }),
+    });
+    if (!response.ok) throw new Error("WORKSPACE_SAVE_FAILED");
+  }
+
+  async function saveDraft() {
+    if (activeSimulation === undefined || !simulation || !validSimulation) return;
+    setSaving(true);
+    setFailure("");
+    setNotice("");
+    try {
+      await saveSimulation(activeSimulation, simulation);
+      setNotice("Simulation saved on this computer.");
+    } catch {
+      setFailure("Could not save the simulation. Try again.");
+    } finally { setSaving(false); }
+  }
+
   function clearDecision() {
     setResult(undefined);
     setFailure("");
@@ -228,7 +270,7 @@ export function Workbench() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (simulation && !validSimulation)) return;
+    if (busy || saving || (simulation && !validSimulation)) return;
     if (!session.current && demo) session.current = createTriageSession();
     if (!session.current) { dialog.current?.showModal(); return; }
     setBusy(true);
@@ -237,11 +279,18 @@ export function Workbench() {
     setResult(undefined);
     pendingRequest.current ??= { requestRef: crypto.randomUUID(), expectedPolicyVersion: snapshot?.version };
     try {
+      if (workspace && activeSimulation !== undefined && simulation) await saveSimulation(activeSimulation, simulation);
       const response = await session.current.submit({
         note, memberId: memberId.trim() || undefined, form: { serviceDate },
         ...pendingRequest.current, appeal, presetId: preset, simulation,
+        workspaceSlot: workspace ? activeSimulation : undefined,
       });
       setResult(response);
+      if (workspace && activeSimulation !== undefined && simulation) {
+        const entry = { requestRef: response.auditEntry.requestRef, simulation, verdict: response.determination.verdict, policyVersion: response.auditEntry.policyVersion };
+        setHistory((items) => [...items.filter((item) => item.slot !== activeSimulation), { slot: activeSimulation, simulation,
+          reviews: [entry, ...(items.find((item) => item.slot === activeSimulation)?.reviews ?? []).filter((review) => review.requestRef !== entry.requestRef)] }]);
+      }
       if (activeSimulation !== undefined && simulation) {
         setLastRuns((runs) => {
           const prior = runs[activeSimulation];
@@ -396,7 +445,17 @@ export function Workbench() {
                 {result && <a className="result-link" href="#review-result">View review result <ArrowRight size={14} /></a>}
                 <div className="panel-body">
                   {simulation && <SimulationEditor value={simulation} change={updateSimulation} valid={Boolean(validSimulation)}
-                    busy={busy} lastReview={lastRun?.scenario === simulation.scenario ? lastRun.label : undefined} />}
+                    busy={busy || saving} lastReview={lastRun?.scenario === simulation.scenario ? lastRun.label : undefined} />}
+                  {workspace && simulation && <>
+                    <button type="button" className="button subtle" disabled={!validSimulation || busy || saving} onClick={saveDraft}>
+                      {saving ? "Saving…" : "Save simulation"}
+                    </button>
+                    <details>
+                      <summary>Saved review history</summary>
+                      <ul>{history.find((item) => item.slot === activeSimulation)?.reviews.map((review) =>
+                        <li key={review.requestRef}>{simulationScenarios[review.simulation.scenario].label}: {verdictLabels[review.verdict][0]} (policy {review.policyVersion})</li>)}</ul>
+                    </details>
+                  </>}
                   <div className="input-grid">
                     <label>Member reference<input value={memberId} readOnly={demo} maxLength={40} pattern="[\w\-]{1,40}"
                       onChange={(event) => { clearDecision(); setMemberId(event.target.value); }} placeholder="Enter a roster reference" /></label>
@@ -453,7 +512,7 @@ export function Workbench() {
         <div id="panel-1" role="tabpanel" aria-labelledby="view-1" hidden={tab !== 1}>
           <PolicyMatrix rows={snapshot?.policies ?? []} date={policyDate} setDate={setPolicyDate} failed={policyFailed} loading={!snapshot} />
         </div>
-        <div id="panel-2" role="tabpanel" aria-labelledby="view-2" hidden={tab !== 2}><Radar date={radarDate} setDate={setRadarDate} /></div>
+        <div id="panel-2" role="tabpanel" aria-labelledby="view-2" hidden={tab !== 2}><Radar date={radarDate} setDate={setRadarDate} workspace={workspace} /></div>
         <div id="panel-3" role="tabpanel" aria-labelledby="view-3" hidden={tab !== 3}>
           <Ledger chain={chain} message={verification} verifying={verifying}
             verify={() => verifyChain()} simulate={() => verifyChain(true)} download={downloadAudit} />
@@ -574,22 +633,71 @@ function PolicyMatrix({ rows, date, setDate, failed, loading }: {
   </section>;
 }
 
-function Radar({ date, setDate }: { date: string; setDate: (date: string) => void }) {
+function Radar({ date, setDate, workspace }: { date: string; setDate: (date: string) => void; workspace: boolean }) {
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState("");
+  const [status, setStatus] = useState<"loading" | "ready" | "failed" | "saving">("loading");
+
+  useEffect(() => {
+    if (!workspace) return;
+    const controller = new AbortController();
+    fetch("/api/workspace/authorizations", { signal: controller.signal }).then(async (response) => {
+      if (!response.ok) throw new Error();
+      const saved = expiryEditsSchema.parse(await response.json());
+      setEdits(Object.fromEntries(saved.map(({ reference, expiresOn }) => [reference, expiresOn])));
+      setStatus("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus("failed");
+    });
+    return () => controller.abort();
+  }, [workspace]);
+
+  async function saveExpiry(event: FormEvent<HTMLFormElement>, reference: string) {
+    event.preventDefault();
+    const expiresOn = String(new FormData(event.currentTarget).get("expiresOn"));
+    setStatus("saving");
+    setNotice("");
+    try {
+      const response = await fetch("/api/workspace/authorizations", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reference, expiresOn }),
+      });
+      if (!response.ok) throw new Error();
+      setEdits((previous) => ({ ...previous, [reference]: expiresOn }));
+      setNotice(reference + " expiration saved.");
+    } catch {
+      setNotice("Could not save the expiration date. Try again.");
+    } finally {
+      setStatus("ready");
+    }
+  }
+
   return <section className="panel secondary-panel">
     <div className="panel-heading"><div className="panel-icon"><CalendarDays size={20} /></div>
       <div><h2>Authorization expiry</h2><p>Synthetic authorization records</p></div></div>
     <div className="panel-body"><div className="matrix-controls radar-controls">
       <label>As of date<input value={date} type="date" onChange={(event) => setDate(event.target.value)} /></label></div>
       <div className="table-wrap">
-      <table><thead><tr><th>Authorization</th><th>Payer</th><th>Procedure</th><th>Inclusive expiry</th><th>Status</th></tr></thead>
+      <table><thead><tr><th>Authorization</th><th>Payer</th><th>Procedure</th><th>Inclusive expiry</th><th>Status</th>{workspace && <th>Edit expiry</th>}</tr></thead>
         <tbody>{syntheticAuthorizations.map((auth) => {
-          const days = Math.round((Date.parse(auth.expiresOn) - Date.parse(date)) / 86_400_000);
+          const expiresOn = edits[auth.reference] ?? auth.expiresOn;
+          const days = Math.round((Date.parse(expiresOn) - Date.parse(date)) / 86_400_000);
           return <tr key={auth.reference}><th scope="row"><code>{auth.reference}</code></th><td>{auth.payer}</td>
-            <td><code>{auth.procedure}</code></td><td>{auth.expiresOn}</td><td>
+            <td><code>{auth.procedure}</code></td><td>{expiresOn}</td><td>
               <Badge label={Number.isNaN(days) ? "Date required" : days < 0 ? "Expired" : days === 0 ? "Expires today" : days + " days left"}
-                tone={Number.isNaN(days) ? "neutral" : days < 0 ? "red" : days <= 14 ? "amber" : "green"} /></td></tr>;
+                tone={Number.isNaN(days) ? "neutral" : days < 0 ? "red" : days <= 14 ? "amber" : "green"} /></td>{workspace && <td>
+            <form onSubmit={(event) => void saveExpiry(event, auth.reference)}>
+              <input key={expiresOn} aria-label={"Expiry date for " + auth.reference} type="date" name="expiresOn"
+                defaultValue={expiresOn} required disabled={status !== "ready"} />
+              <button type="submit" className="button subtle" disabled={status !== "ready"}
+                aria-label={"Save " + auth.reference}>Save</button>
+            </form>
+          </td>}</tr>;
         })}</tbody></table>
-      </div></div>
+      </div>
+      {workspace && <p role="status">{status === "loading" ? "Loading saved dates…" : status === "failed"
+        ? "Could not load saved dates. Reload the page to retry." : notice}</p>}
+    </div>
   </section>;
 }
 

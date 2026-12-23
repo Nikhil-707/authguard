@@ -15,7 +15,8 @@
     "test:unit": "vitest run",
     "test": "npm run test:unit",
     "test:coverage": "vitest run --coverage",
-    "test:smoke": "playwright test --project=chromium --grep @smoke"
+    "test:smoke": "playwright test --project=chromium --grep @smoke",
+    "dev:workspace": "node scripts/local-workspace.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.90.0",

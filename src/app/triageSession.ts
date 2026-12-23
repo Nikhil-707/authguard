@@ -17,19 +17,20 @@ export function createTriageSession(reviewerToken?: string, chainId = crypto.ran
 
   async function submit(input: {
     note: string; memberId?: string; form?: StructuredOverrides; appeal?: boolean;
-    requestRef: string; expectedPolicyVersion?: string; presetId?: string; simulation?: Simulation;
+    requestRef: string; expectedPolicyVersion?: string; presetId?: string; simulation?: Simulation; workspaceSlot?: number;
   }): Promise<TriageResponse> {
     if (pending) throw new Error("TRIAGE_ALREADY_PENDING");
     pending = true;
     try {
       const prevHash = getHead();
-      const { presetId, simulation, note, memberId, form, ...submission } = input;
+      const { presetId, simulation, workspaceSlot, note, memberId, form, ...submission } = input;
       const envelope = { ...submission, chainId, prevHash, clientIdempotencyCache: continuation };
       const payload = reviewerToken
         ? triageInputSchema.parse({ ...envelope, note, memberId, form })
         : demoTriageInputSchema.parse(simulation ? { ...envelope, simulation } : { ...envelope, presetId });
       const response = await fetch("/api/triage", {
-        method: "POST", headers: { ...headers, [IDEMPOTENCY_HEADER]: input.requestRef },
+        method: "POST", headers: { ...headers, [IDEMPOTENCY_HEADER]: input.requestRef,
+          ...(workspaceSlot !== undefined && { "x-authguard-workspace-slot": String(workspaceSlot) }) },
         body: JSON.stringify(payload),
       });
       if (!response.ok) {

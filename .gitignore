@@ -8,3 +8,4 @@ coverage/
 .authguard/
 playwright-report/
 test-results/
+/docs/AUTHGUARD_DEVELOPER_GUIDE.docx
