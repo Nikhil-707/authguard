@@ -18,6 +18,15 @@ const config: NextConfig = {
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "X-Frame-Options", value: "DENY" },
       ],
+    }, {
+      source: "/demo/index.html",
+      headers: [{
+        key: "Content-Security-Policy",
+        value: "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      }],
+    }, {
+      source: "/demo/authguard-demo.webm",
+      headers: [{ key: "Content-Type", value: "video/webm" }],
     }];
   },
   outputFileTracingIncludes: {

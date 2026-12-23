@@ -8,7 +8,7 @@ A coordinator might see “PT ordered” in a lumbar MRI note and still need pro
 
 ## Watch the product demo
 
-[![Play the captioned AuthGuard demo](docs/media/authguard-demo-poster.webp)](https://raw.githubusercontent.com/Nikhil-707/authguard/main/docs/media/authguard-demo.webm)
+[![Play the captioned AuthGuard demo](public/demo/authguard-demo-poster.webp)](https://authguard-47ay.onrender.com/demo/index.html)
 
 Follow one synthetic lumbar MRI referral through the evidence check, payer rules, authorization tracker, and signed audit history. The final scene shows both review outcomes reopening after a real restart of the local SQLite workspace.
 
