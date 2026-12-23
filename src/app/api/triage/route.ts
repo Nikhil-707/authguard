@@ -1,6 +1,7 @@
 import { demoTriageInputSchema, IDEMPOTENCY_HEADER, idempotencyKeySchema, triageInputSchema, triageResponseSchema } from "../../../contracts/triage";
 import { loadFixtures } from "../../../data/fixtures";
 import { stage3Presets } from "../../../data/presets";
+import { simulationIntake } from "../../../data/simulation";
 import { syncAuditReceipt } from "../../../data/auditStore";
 import { assessIntake } from "../../../engine/triage";
 import { apiResult, TRIAGE_BODY_LIMIT, withReviewer } from "../boundary";
@@ -18,9 +19,14 @@ export const POST = withReviewer(async ({ body, headers, ledger, scope, demo, au
     if (idempotencyKey && idempotencyKey.data !== request.data.requestRef) {
       return apiResult({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
     }
-    const { presetId, ...submission } = request.data;
-    const preset = stage3Presets.find(({ id }) => id === presetId)!;
-    intake = { ...submission, note: preset.note, memberId: preset.memberId };
+    if ("simulation" in request.data) {
+      const { simulation, ...submission } = request.data;
+      intake = { ...submission, ...simulationIntake(simulation) };
+    } else {
+      const { presetId, ...submission } = request.data;
+      const preset = stage3Presets.find(({ id }) => id === presetId)!;
+      intake = { ...submission, note: preset.note, memberId: preset.memberId };
+    }
   }
   const parsed = triageInputSchema.safeParse(intake);
   if (!parsed.success) return apiResult({ error: "INVALID_TRIAGE_INPUT" }, 400);

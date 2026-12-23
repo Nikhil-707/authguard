@@ -33,11 +33,13 @@ function throttle(limit: number) {
   };
 }
 
-export function withPublicRateLimit(handler: (request: Request) => Response) {
+export function withPublicRateLimit<R extends Response | Promise<Response>>(handler: (request: Request) => R) {
   const limit = throttle(120);
   return (request: Request) => {
     const quota = limit();
-    return quota.applyHeaders(quota.rejected ? apiResult({ error: "RATE_LIMITED" }, 429) : handler(request));
+    if (quota.rejected) return quota.applyHeaders(apiResult({ error: "RATE_LIMITED" }, 429));
+    const response = handler(request);
+    return (response instanceof Response ? quota.applyHeaders(response) : response.then(quota.applyHeaders)) as R;
   };
 }
 

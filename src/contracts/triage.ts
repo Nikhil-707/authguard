@@ -4,6 +4,7 @@ import { diagnosisPattern, procedurePattern } from "../engine/clinicalParser.ts"
 import { redactionCategories } from "../security/phiFirewall.ts";
 import { auditEntrySchema, hashSchema } from "./audit.ts";
 import { stage3Presets } from "../data/presets.ts";
+import { simulationSchema } from "../data/simulation.ts";
 
 const submissionFields = {
   appeal: z.boolean().optional(),
@@ -12,10 +13,10 @@ const submissionFields = {
   clientIdempotencyCache: z.string().min(1).max(20_000).optional(),
 };
 
-export const demoTriageInputSchema = z.strictObject({
-  ...submissionFields,
-  presetId: z.enum(stage3Presets.map(({ id }) => id)),
-});
+export const demoTriageInputSchema = z.union([
+  z.strictObject({ ...submissionFields, presetId: z.enum(stage3Presets.map(({ id }) => id)) }),
+  z.strictObject({ ...submissionFields, simulation: simulationSchema }),
+]);
 
 export const triageInputSchema = z.strictObject({
   note: z.string().max(24_000).refine((note) => note.trim().length > 0),
@@ -54,7 +55,7 @@ export const triageResponseSchema = z.strictObject({
     })),
   }),
   packet: z.strictObject({
-    kind: z.enum(["PROVIDER_RFI", "MEDICAL_NECESSITY_APPEAL"]), checklist: z.array(z.string()), letter: z.string(),
+    kind: z.enum(["PROVIDER_RFI", "CRITERIA_SUMMARY"]), checklist: z.array(z.string()), letter: z.string(),
   }).optional(),
   review: z.strictObject({
     serviceDate: date.optional(),

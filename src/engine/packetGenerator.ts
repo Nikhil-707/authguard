@@ -13,16 +13,16 @@ const requests: Record<string, string> = {
 
 export function packetGenerator(determination: TriageDetermination, appeal = false) {
   if (determination.verdict === "SECURITY_QUARANTINED") return undefined;
-  const appealAvailable = ["CRITERIA_SATISFIED", "FAST_TRACK_APPROVED"].includes(determination.verdict);
-  if (appeal && appealAvailable) {
+  const criteriaMet = ["CRITERIA_SATISFIED", "FAST_TRACK_APPROVED"].includes(determination.verdict);
+  if (appeal && criteriaMet) {
     const supported = determination.criteria.filter(({ status }) => status === "pass" || status === "waived");
     const checklist = supported.map(({ code, status }) => code.replaceAll("_", " ").toLowerCase() + " (" + status + ")");
     return {
-      kind: "MEDICAL_NECESSITY_APPEAL" as const,
+      kind: "CRITERIA_SUMMARY" as const,
       checklist,
-      letter: "Dear Utilization Review Team,\nPlease reconsider the determination based on the documented criteria under policy rule "
+      letter: "Criteria summary\nThe submitted evidence satisfies the configured checks under policy rule "
         + (determination.ruleId ?? "on file") + ".\n" + checklist.map((item) => "- " + item).join("\n")
-        + "\nReviewer confirmation and verified denial details are required before sending.",
+        + "\nConfirm the evidence and applicable payer requirements before submission.",
     };
   }
   const missing = determination.criteria.filter(({ status }) => status === "fail" || status === "unknown");

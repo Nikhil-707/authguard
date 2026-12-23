@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, rmdirSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -38,11 +38,13 @@ it("reports readiness and mirrors signed receipts idempotently without persistin
   try {
     vi.stubEnv("AUTHGUARD_REVIEWER_TOKEN", undefined);
     vi.stubEnv("AUTHGUARD_AUDIT_PRIVATE_KEY", privateKey.export({ type: "pkcs8", format: "pem" }).toString());
-    expect(await health(healthRequest).json()).toMatchObject({ status: "setup_required", mode: "unconfigured" });
+    const unconfigured = await health(healthRequest);
+    expect(unconfigured.status).toBe(503);
+    expect(await unconfigured.json()).toMatchObject({ status: "setup_required", mode: "unconfigured" });
     vi.stubEnv("AUTHGUARD_REVIEWER_TOKEN", credential);
     vi.stubEnv("AUTHGUARD_AUDIT_PRIVATE_KEY", privateKey.export({ type: "pkcs8", format: "pem" }).toString());
     vi.stubEnv("AUTHGUARD_AUDIT_DB", filename);
-    expect(await health(healthRequest).json()).toMatchObject({
+    expect(await (await health(healthRequest)).json()).toMatchObject({
       status: "ready", mode: "reviewer", deterministicEngine: "pass", policyRuleCount: 21,
       auditChainIntegrity: "pass", zeroExternalApiDependencies: true,
     });
@@ -87,12 +89,19 @@ it("requires a separate signing secret for durable demo receipts and replays a c
     vi.stubEnv("AUTHGUARD_AUDIT_DB", undefined);
     vi.stubEnv("AUTHGUARD_DEMO_AUDIT_DB", filename);
     vi.stubEnv("AUTHGUARD_DEMO_SIGNING_SECRET", undefined);
-    expect(await health(healthRequest).json()).toMatchObject({ status: "setup_required" });
+    expect((await health(healthRequest)).status).toBe(503);
     vi.stubEnv("AUTHGUARD_DEMO_SIGNING_SECRET", "synthetic-demo-signing-secret-for-tests");
-    expect(await health(healthRequest).json()).toMatchObject({ status: "ready", mode: "demo", auditStorage: "persistent" });
+    expect(await (await health(healthRequest)).json()).toMatchObject({ status: "ready", mode: "demo", auditStorage: "initialization_pending" });
+    expect(existsSync(filename)).toBe(false);
+    writeFileSync(filename, "invalid synthetic database");
+    const unusable = await health(healthRequest);
+    expect(unusable.status).toBe(503);
+    expect(await unusable.json()).toMatchObject({ status: "degraded", auditStorage: "unavailable" });
+    rmSync(filename);
     expect((await triage(request({ ...identity, note: "extra synthetic text" }))).status).toBe(400);
     const original = await (await triage(request(identity))).json();
     expect(original).toMatchObject({ storage: "synced", determination: { verdict: "CRITERIA_SATISFIED" } });
+    expect(await (await health(healthRequest)).json()).toMatchObject({ status: "ready", auditStorage: "persistent" });
     expect(await (await triage(request(identity))).json()).toEqual(original);
     expect((await triage(request({ ...identity, presetId: "case-2" }))).status).toBe(409);
   } finally {

@@ -4,6 +4,7 @@ import { auditVerificationSchema, auditVerifyInputSchema, type AuditLogEntry } f
 import { demoTriageInputSchema, IDEMPOTENCY_HEADER, triageInputSchema, triageResponseSchema, type TriageResponse } from "../contracts/triage";
 import { apiErrorSchema } from "../contracts/status";
 import type { StructuredOverrides } from "../engine/clinicalParser";
+import type { Simulation } from "../data/simulation";
 
 export type { TriageResponse } from "../contracts/triage";
 
@@ -16,17 +17,17 @@ export function createTriageSession(reviewerToken?: string, chainId = crypto.ran
 
   async function submit(input: {
     note: string; memberId?: string; form?: StructuredOverrides; appeal?: boolean;
-    requestRef: string; expectedPolicyVersion?: string; presetId?: string;
+    requestRef: string; expectedPolicyVersion?: string; presetId?: string; simulation?: Simulation;
   }): Promise<TriageResponse> {
     if (pending) throw new Error("TRIAGE_ALREADY_PENDING");
     pending = true;
     try {
       const prevHash = getHead();
-      const { presetId, note, memberId, form, ...submission } = input;
+      const { presetId, simulation, note, memberId, form, ...submission } = input;
       const envelope = { ...submission, chainId, prevHash, clientIdempotencyCache: continuation };
       const payload = reviewerToken
         ? triageInputSchema.parse({ ...envelope, note, memberId, form })
-        : demoTriageInputSchema.parse({ ...envelope, presetId });
+        : demoTriageInputSchema.parse(simulation ? { ...envelope, simulation } : { ...envelope, presetId });
       const response = await fetch("/api/triage", {
         method: "POST", headers: { ...headers, [IDEMPOTENCY_HEADER]: input.requestRef },
         body: JSON.stringify(payload),

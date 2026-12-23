@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { accessSync, constants } from "node:fs";
-import { dirname } from "node:path";
+import { probeAuditStorage } from "../../../data/auditStore";
 import { version } from "../../../../package.json";
 import { healthResponseSchema } from "../../../contracts/status";
 import { loadFixtures } from "../../../data/fixtures";
@@ -18,7 +17,7 @@ const chainId = "d4b78137-dc35-45f4-a50e-4a1100537c10";
 const firstRef = "d4b78137-dc35-45f4-a50e-4a1100537c11";
 const secondRef = "d4b78137-dc35-45f4-a50e-4a1100537c12";
 
-export const GET = withPublicRateLimit((request) => {
+export const GET = withPublicRateLimit(async (request) => {
   if (!querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams)).success) {
     return apiResult({ error: "INVALID_HEALTH_QUERY" }, 400);
   }
@@ -26,7 +25,7 @@ export const GET = withPublicRateLimit((request) => {
   let mode: "demo" | "reviewer" | "unconfigured" = "unconfigured";
   let deterministicEngine: "pass" | "fail" | "unavailable" = "unavailable";
   let auditChainIntegrity: "pass" | "fail" | "unavailable" = "unavailable";
-  let auditStorage: "session_only" | "persistent" | "unavailable" = "unavailable";
+  let auditStorage: "session_only" | "initialization_pending" | "persistent" | "unavailable" = "unavailable";
   let policyRuleCount = 0;
   try {
     deterministicEngine = "fail";
@@ -51,8 +50,7 @@ export const GET = withPublicRateLimit((request) => {
         if (ledger.verifyLedgerIntegrity([first.auditEntry, second.auditEntry], chainId, second.auditEntry.hash, scope).valid) {
           auditChainIntegrity = "pass";
           if (configuration.auditDatabase) {
-            accessSync(dirname(configuration.auditDatabase), constants.W_OK);
-            auditStorage = "persistent";
+            auditStorage = await probeAuditStorage(configuration.auditDatabase);
           } else {
             auditStorage = "session_only";
           }
@@ -67,5 +65,5 @@ export const GET = withPublicRateLimit((request) => {
     status, mode,
     build: { version, id: process.env.AUTHGUARD_BUILD_ID ?? "local", node: process.versions.node },
     deterministicEngine, policyRuleCount, auditChainIntegrity, auditStorage, zeroExternalApiDependencies: true,
-  }), status === "degraded" ? 503 : 200);
+  }), status === "ready" ? 200 : 503);
 });

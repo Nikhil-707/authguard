@@ -29,7 +29,7 @@ test("@smoke enforces security headers and demonstrates tampering without changi
     expect(accepted.ok()).toBe(true);
     await route.fulfill({ status: 503, json: { error: "RESPONSE_LOST" } });
   }, { times: 1 });
-  const run = page.getByRole("button", { name: "Run triage" });
+  const run = page.getByRole("button", { name: "Review referral" });
   await run.click();
   await expect(page.getByRole("alert").filter({ hasText: "Unable to complete the request" })).toBeVisible();
   const posted = page.waitForRequest("**/api/triage");
@@ -37,7 +37,7 @@ test("@smoke enforces security headers and demonstrates tampering without changi
   const submission = await posted;
   expect(submission.postDataJSON()).toEqual(originalSubmission);
   expect(submission.headers()["idempotency-key"]).toBe(submission.postDataJSON().requestRef);
-  await page.getByRole("tab", { name: /Tamper-Evident Audit Ledger/ }).click();
+  await page.getByRole("tab", { name: /Audit history/ }).click();
   await expect(page.getByText("1 signed decision")).toBeVisible();
 
   async function downloadAudit() {

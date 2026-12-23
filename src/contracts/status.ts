@@ -12,7 +12,7 @@ export const healthResponseSchema = z.strictObject({
   deterministicEngine: z.enum(["pass", "fail", "unavailable"]),
   policyRuleCount: quantity,
   auditChainIntegrity: z.enum(["pass", "fail", "unavailable"]),
-  auditStorage: z.enum(["session_only", "persistent", "unavailable"]),
+  auditStorage: z.enum(["session_only", "initialization_pending", "persistent", "unavailable"]),
   zeroExternalApiDependencies: z.literal(true),
 });
 

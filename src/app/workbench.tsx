@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
-  Activity, ArrowDownRight, ArrowRight, CalendarDays, Check, ChevronDown, ClipboardCheck,
-  ClipboardCopy, FileText, Fingerprint, KeyRound, ListChecks, LockKeyhole, Play,
-  ScanLine, Search, ShieldCheck, ShieldAlert, SquareStack,
+  ArrowRight, CalendarDays, Check, ChevronDown, ClipboardCheck,
+  ClipboardCopy, FileText, Fingerprint, KeyRound, LockKeyhole,
+  Plus, Search, ShieldCheck, ShieldAlert, SquareStack,
 } from "lucide-react";
 import { fixtureDate, stage3Presets, syntheticAuthorizations } from "../data/presets";
+import { simulationIntake, simulationScenarios, simulationSchema, type Simulation } from "../data/simulation";
 import { healthResponseSchema, policiesResponseSchema, type PoliciesResponse } from "../contracts/status";
 import type { Check as Criterion, PolicyRule, Verdict } from "../domain/types";
 import type { AuditLogEntry } from "../engine/auditLedger";
@@ -14,17 +15,21 @@ import { clinicalParser } from "../engine/clinicalParser";
 import { injectionGuard } from "../security/injectionGuard";
 import { phiFirewall, type RedactionManifest } from "../security/phiFirewall";
 import { createTriageSession, type TriageResponse } from "./triageSession";
+import referralPhoto from "./referral-coordinators.webp";
+import policyPhoto from "./payer-review.webp";
+import expiryPhoto from "./renewal-planner.webp";
+import { SimulationEditor } from "./SimulationEditor";
 
 const tabs = [
-  { label: "Live Triage Cockpit", icon: Activity },
-  { label: "Payer Policy Matrix", icon: SquareStack },
-  { label: "Expiring Authorizations Radar", icon: CalendarDays },
-  { label: "Tamper-Evident Audit Ledger", icon: Fingerprint },
+  { label: "Referrals", icon: FileText },
+  { label: "Payer rules", icon: SquareStack },
+  { label: "Expiring authorizations", icon: CalendarDays },
+  { label: "Audit history", icon: Fingerprint },
 ];
 const verdictLabels: Record<Verdict, [string, string]> = {
   CRITERIA_SATISFIED: ["Criteria satisfied", "green"],
   FAST_TRACK_APPROVED: ["Fast-track approved", "green"],
-  DOCUMENTATION_DEFICIENT: ["Documentation deficient", "amber"],
+  DOCUMENTATION_DEFICIENT: ["Documentation needed", "amber"],
   INELIGIBLE_MEMBER: ["Member ineligible", "red"],
   OBSOLETE_CODE_REDIRECT: ["Obsolete code redirect", "amber"],
   SECURITY_QUARANTINED: ["Security quarantined", "red"],
@@ -42,8 +47,23 @@ const criterionLabels: Record<string, string> = {
   PERSISTENT_SYMPTOMS_REQUIRED: "Persistent symptoms", PROCEDURE_OBSOLETE: "Obsolete procedure",
   OBJECTIVE_NEUROLOGICAL_FINDING_REQUIRED: "Objective neurological finding",
 };
-const shortPresets = ["Knee replacement", "MRI · PT missing", "Terminated plan", "Injection attempt",
-  "Preventive screening", "Foot-drop bypass", "Spravato unit cap", "Unlisted CPT"];
+const sampleLabels = [
+  ["Knee replacement", "Payer-specific rule"], ["Lumbar MRI", "Incomplete physical therapy"],
+  ["Terminated plan", "Coverage and procedure code"], ["Brain MRI", "Suspicious approval note"],
+  ["Screening mammogram", "Preventive screening"], ["Lumbar MRI with foot drop", "Policy exception"],
+  ["Spravato", "Requested units"], ["Cervical disc arthroplasty", "Unlisted procedure"],
+] as const;
+const simulationLimit = 20;
+
+const nextAction: Record<Verdict, string> = {
+  CRITERIA_SATISFIED: "Review the matched evidence before continuing with the payer.",
+  FAST_TRACK_APPROVED: "Confirm the screening details before continuing with the payer.",
+  DOCUMENTATION_DEFICIENT: "Ask the referring office for the information listed below.",
+  INELIGIBLE_MEMBER: "Confirm coverage for the date of service before proceeding.",
+  OBSOLETE_CODE_REDIRECT: "Ask the referring office to confirm the procedure code.",
+  SECURITY_QUARANTINED: "Confirm the referral with the originating office before resubmitting.",
+  ESCALATE_UNKNOWN_CPT: "Route this referral for manual policy review.",
+};
 
 function Badge({ label, tone = "neutral" }: { label: string; tone?: string }) {
   return <span className={"badge " + tone}><span className="status-dot" />{label}</span>;
@@ -78,8 +98,11 @@ function errorLabel(error: unknown) {
 export function Workbench() {
   const [tab, setTab] = useState(0);
   const [preset, setPreset] = useState<string>(stage3Presets[0].id);
-  const [note, setNote] = useState<string>(stage3Presets[0].note);
-  const [memberId, setMemberId] = useState<string>(stage3Presets[0].memberId);
+  const [draftNote, setNote] = useState<string>(stage3Presets[0].note);
+  const [draftMemberId, setMemberId] = useState<string>(stage3Presets[0].memberId);
+  const [simulations, setSimulations] = useState<Simulation[]>([]);
+  const [activeSimulation, setActiveSimulation] = useState<number>();
+  const [lastRuns, setLastRuns] = useState<Record<number, { scenario: string; label: string; previous?: string }>>({});
   const [date, setDate] = useState(fixtureDate);
   const [policyDate, setPolicyDate] = useState(fixtureDate);
   const [rawView, showRaw] = useState(false);
@@ -99,7 +122,15 @@ export function Workbench() {
   const [verification, setVerification] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [radarDate, setRadarDate] = useState(fixtureDate);
-  const snapshotDate = tab === 1 ? policyDate : date;
+  const simulation = activeSimulation === undefined ? undefined : simulations[activeSimulation];
+  const lastRun = activeSimulation === undefined ? undefined : lastRuns[activeSimulation];
+  const viewPhoto = [referralPhoto, policyPhoto, expiryPhoto][tab];
+  const validSimulation = simulation && simulationSchema.safeParse(simulation).success;
+  const simulatedIntake = simulation && simulationIntake(simulation);
+  const note = simulatedIntake?.note ?? draftNote;
+  const memberId = simulatedIntake?.memberId ?? draftMemberId;
+  const serviceDate = simulatedIntake?.form.serviceDate ?? date;
+  const snapshotDate = tab === 1 ? policyDate : serviceDate;
   const currentPolicy = policyResponse?.asOf === snapshotDate ? policyResponse : undefined;
   const snapshot = currentPolicy?.snapshot;
   const policyFailed = Boolean(currentPolicy && !snapshot);
@@ -157,11 +188,31 @@ export function Workbench() {
     if (!selected) return;
     if (!preset && note.trim() && !window.confirm("Replace the edited referral with this synthetic preset?")) return;
     clearDecision();
+    setActiveSimulation(undefined);
     setPreset(id);
     setNote(selected.note);
     setMemberId(selected.memberId);
     setDate(fixtureDate);
     showRaw(false);
+  }
+
+  function openSimulation(index: number) {
+    clearDecision();
+    setActiveSimulation(index);
+    setDate(fixtureDate);
+    showRaw(false);
+    setAppeal(false);
+  }
+
+  function addSimulation() {
+    if (simulations.length >= simulationLimit) return;
+    setSimulations([...simulations, { scenario: "lumbar", weeks: 0, units: 1, attendance: false }]);
+    openSimulation(simulations.length);
+  }
+
+  function updateSimulation(next: Simulation) {
+    clearDecision();
+    setSimulations((items) => items.map((item, index) => index === activeSimulation ? next : item));
   }
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -177,7 +228,7 @@ export function Workbench() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (simulation && !validSimulation)) return;
     if (!session.current && demo) session.current = createTriageSession();
     if (!session.current) { dialog.current?.showModal(); return; }
     setBusy(true);
@@ -187,10 +238,17 @@ export function Workbench() {
     pendingRequest.current ??= { requestRef: crypto.randomUUID(), expectedPolicyVersion: snapshot?.version };
     try {
       const response = await session.current.submit({
-        note, memberId: memberId.trim() || undefined, form: { serviceDate: date },
-        ...pendingRequest.current, appeal, presetId: preset,
+        note, memberId: memberId.trim() || undefined, form: { serviceDate },
+        ...pendingRequest.current, appeal, presetId: preset, simulation,
       });
       setResult(response);
+      if (activeSimulation !== undefined && simulation) {
+        setLastRuns((runs) => {
+          const prior = runs[activeSimulation];
+          return { ...runs, [activeSimulation]: { scenario: simulation.scenario,
+            label: verdictLabels[response.determination.verdict][0], previous: prior?.scenario === simulation.scenario ? prior.label : undefined } };
+        });
+      }
       setChain(session.current.getEntries());
       setVerification("");
       pendingRequest.current = null;
@@ -260,14 +318,14 @@ export function Workbench() {
     <main className="workbench">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-icon"><ShieldCheck size={23} /></span>
-          <div><strong>Auth<span>Guard</span></strong><small>Revenue cycle workbench</small></div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Local SVG with fixed dimensions and no inline styles. */}
+          <img className="brand-icon" src="/icon.svg" width={39} height={39} alt="" />
+          <div><strong>AuthGuard</strong><small>Prior authorization workbench</small></div>
         </div>
         <div className="top-status">
           <Badge label={health === "ready" ? "System ready" : health === "setup_required" ? "Setup required" : health === "checking" ? "Checking system" : "System unavailable"}
             tone={health === "ready" ? "green" : health === "degraded" ? "red" : "amber"} />
           <span className="policy-count"><strong>{!snapshotDate || policyFailed ? "—" : snapshot?.activeCount ?? "—"}</strong> active payer policies</span>
-          <span className="privacy-chip" title="Raw notes are excluded from audit receipts and packet exports"><LockKeyhole size={13} /> PHI Zero-Leak</span>
           {demo ? <Badge label="Public synthetic demo" /> : <button className="button subtle unlock" type="button"
             disabled={health === "checking" || busy || chain.length > 0} onClick={() => dialog.current?.showModal()}>
             <KeyRound size={14} /> {chain.length ? "Credential loaded" : access ? "Update credential" : "Reviewer access"}
@@ -285,44 +343,70 @@ export function Workbench() {
             </button>
           ))}
         </nav>
-        <section className="view-heading">
-          <div><h1>{tab === 0 ? "Clinical review" : tabs[tab].label}</h1>
-            <p>{["Review referrals against versioned payer rules and inspect the supporting evidence.",
-              "Inspect payer-specific rules, default fallbacks, and effective dates.",
-              "Track verified authorization expiry independently of coverage and policy dates.",
-              "Inspect signed decisions and verify the integrity of this session."][tab]}</p>
-          </div>
-          <span className="environment"><span className="status-dot" /> Synthetic workspace</span>
-        </section>
+        <header className={"view-heading" + (viewPhoto ? " referral-heading" : "")}>
+          <div><h1>{tabs[tab].label}</h1>
+          <p>{["Check coverage and documentation before sending a referral to the payer.",
+            "Find a rule by payer, procedure, or diagnosis and check when it applies.",
+            "See which sample authorizations are coming up for renewal.",
+            "Review and verify signed receipts from this session."][tab]}</p></div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized local WebP must render without inline styles. */}
+          {viewPhoto && <img className="referral-photo" src={viewPhoto.src} width={viewPhoto.width} height={viewPhoto.height} alt="" />}
+        </header>
         {notice && <div className="notice" role="status"><Check size={16} />{notice}</div>}
         {failure && <div className="notice danger" role="alert"><ShieldAlert size={16} />{failure}</div>}
 
         <div id="panel-0" role="tabpanel" aria-labelledby="view-0" hidden={tab !== 0}>
           <div className="cockpit">
-            <form className="panel intake" onSubmit={submit}>
-              <div className="panel-heading"><div className="panel-icon"><ScanLine size={20} /></div>
-                <div><h2>Intake & security inspector</h2><p>Referral draft and local PHI preview</p></div>
+            <aside className="panel case-list" aria-labelledby="referral-worklist">
+              <div className="panel-heading"><div><h2 id="referral-worklist">Referral worklist</h2><p>{stage3Presets.length} example referrals</p></div></div>
+              {demo && <div className="simulation-actions">
+                <button type="button" className="button subtle" disabled={busy || simulations.length >= simulationLimit} onClick={addSimulation}>
+                  <Plus size={16} /> New simulation
+                </button>
+                {simulations.length >= simulationLimit && <p>This tab has reached the {simulationLimit}-simulation limit.</p>}
+              </div>}
+              {simulations.length > 0 && <div className="simulation-queue">
+                <h3>My simulations</h3>
+                <div className="preset-grid">
+                  {simulations.map((item, index) => <button key={index} type="button" className="preset"
+                    aria-pressed={activeSimulation === index} disabled={busy} onClick={() => openSimulation(index)}>
+                    <span><strong>{simulationScenarios[item.scenario].label}</strong><small>Simulation {index + 1}</small></span>
+                    {activeSimulation === index && <Check size={15} aria-hidden="true" />}
+                  </button>)}
+                </div>
+              </div>}
+              <div className="preset-grid">
+                {stage3Presets.map((item, index) => <button key={item.id} type="button" className="preset"
+                  aria-label={item.label.startsWith(sampleLabels[index][0]) ? item.label : sampleLabels[index][0] + " · " + item.label}
+                  aria-pressed={!simulation && preset === item.id} disabled={busy} onClick={() => loadPreset(item.id)}>
+                  <span><strong>{sampleLabels[index][0]}</strong><small>{sampleLabels[index][1]}</small></span>
+                  {!simulation && preset === item.id && <Check size={15} aria-hidden="true" />}
+                </button>)}
               </div>
+            </aside>
+            <form className="panel intake" onSubmit={submit}>
               <fieldset disabled={busy}>
+                <div className="panel-heading intake-heading">
+                  <div><p className="section-label">{activeSimulation === undefined ? "Referral details" : "Simulation " + (activeSimulation + 1)}</p>
+                    <h2>{simulation ? simulationScenarios[simulation.scenario].label : stage3Presets.find((item) => item.id === preset)?.label ?? "Edited referral"}</h2></div>
+                  {!simulation && <button className="button primary" type="submit" disabled={!note.trim() || !date}>
+                    {busy ? "Reviewing…" : "Review referral"} <ArrowRight size={15} />
+                  </button>}
+                </div>
+                {result && <a className="result-link" href="#review-result">View review result <ArrowRight size={14} /></a>}
                 <div className="panel-body">
-                  <div className="preset-title"><h3>Clinical presets</h3><span>8 synthetic cases</span></div>
-                  <div className="preset-grid">
-                    {stage3Presets.map((item, index) => <button key={item.id} type="button" className="preset"
-                      aria-label={item.label} aria-pressed={preset === item.id} title={item.label} onClick={() => loadPreset(item.id)}>
-                      <span className="preset-number">{String(index + 1).padStart(2, "0")}</span><span>{shortPresets[index]}</span>
-                    </button>)}
-                  </div>
-
+                  {simulation && <SimulationEditor value={simulation} change={updateSimulation} valid={Boolean(validSimulation)}
+                    busy={busy} lastReview={lastRun?.scenario === simulation.scenario ? lastRun.label : undefined} />}
                   <div className="input-grid">
                     <label>Member reference<input value={memberId} readOnly={demo} maxLength={40} pattern="[\w\-]{1,40}"
                       onChange={(event) => { clearDecision(); setMemberId(event.target.value); }} placeholder="Enter a roster reference" /></label>
-                    <label>Date of service<input value={date} readOnly={demo} type="date" required
+                    <label>Date of service<input value={serviceDate} readOnly={demo} type="date" required
                       onChange={(event) => { clearDecision(); setDate(event.target.value); }} /></label>
                   </div>
 
                   <div className="editor-heading">
-                    <label htmlFor={rawView ? "referral-note" : "sanitized-referral"}>Referral note</label>
-                    <div className="segments" aria-label="Referral note display">
+                    {rawView ? <label htmlFor="referral-note">Referral note</label> : <h3>Referral note</h3>}
+                    <div className="segments" role="group" aria-label="Referral note display">
                       <button type="button" aria-pressed={rawView} onClick={() => showRaw(true)}>Raw</button>
                       <button type="button" aria-pressed={!rawView} onClick={() => showRaw(false)}><ShieldCheck size={13} /> PHI-sanitized</button>
                     </div>
@@ -331,7 +415,7 @@ export function Workbench() {
                     ? <textarea id="referral-note" value={note} readOnly={demo} maxLength={24000} rows={8} spellCheck={false}
                       onChange={(event) => { clearDecision(); setPreset(""); setNote(event.target.value); }} />
                     : <div id="sanitized-referral" className="note-preview" tabIndex={0} aria-label="PHI-sanitized referral" role="region">
-                      <SanitizedNote text={preview.safeText} redactions={preview.redactions} />
+                      <SanitizedNote text={simulation && !validSimulation ? "Complete the simulation fields to preview the referral." : preview.safeText} redactions={preview.redactions} />
                     </div>}
                   <div className="token-row">
                     {preview.tokens.procedure && <span>CPT/HCPCS <b>{preview.tokens.procedure}</b></span>}
@@ -346,31 +430,22 @@ export function Workbench() {
                 </div>
                 <div className="panel-footer">
                   <label className="checkbox"><input type="checkbox" checked={appeal}
-                    onChange={(event) => { clearDecision(); setAppeal(event.target.checked); }} /> Draft appeal when criteria are met</label>
-                  <button className="button primary" type="submit" disabled={!note.trim() || !date}>
-                    <Play size={15} /> {busy ? "Evaluating…" : "Run triage"} <ArrowRight size={15} />
-                  </button>
+                    onChange={(event) => { clearDecision(); setAppeal(event.target.checked); }} /> Include summary when criteria are met</label>
                 </div>
               </fieldset>
             </form>
 
-            <section className="panel outcome" aria-busy={busy}>
-              <div className="panel-heading"><div className="panel-icon"><ClipboardCheck size={20} /></div>
-                <div><h2>Deterministic verdict</h2><p>Eligibility, policy match, and next action</p></div>
-                {result && <VerdictBadge verdict={result.determination.verdict} />}
+            <section id="review-result" tabIndex={-1} className="panel outcome" aria-busy={busy}>
+              <div className="panel-heading">
+                <h2>Review result</h2>
               </div>
+              {result && simulation && lastRun?.previous && <p className="run-comparison">Previous review: {lastRun.previous} <span aria-hidden="true">→</span> Current: {lastRun.label}</p>}
               {result ? <Review result={result} evidence={preview.safeText} copy={copy} /> :
-                <div className="panel-body outcome-empty">
+                <div className="panel-body" role="status">
                   <div className="empty-result"><div className="empty-icon"><ClipboardCheck size={27} /></div>
                     <h3>{busy ? "Evaluating referral" : "Ready to review"}</h3>
-                    <p>Run triage to check coverage, select the applicable policy, and see the evidence behind each criterion.</p>
+                    <p>Review this referral to see the coverage check, the applicable rule, and any missing documentation.</p>
                   </div>
-                  <div className="pending-grid">
-                    <div><CalendarDays size={17} /><span>Member eligibility</span><small>Awaiting triage</small></div>
-                    <div><SquareStack size={17} /><span>Payer rule match</span><small>Awaiting triage</small></div>
-                  </div>
-                  <section className="empty-section"><ListChecks size={17} /><div><h3>Medical necessity criteria</h3><p>Matched evidence appears here after evaluation.</p></div></section>
-                  <section className="empty-section"><FileText size={17} /><div><h3>Provider packet</h3><p>Draft an RFI for gaps or an appeal for supported criteria.</p></div></section>
                 </div>}
             </section>
           </div>
@@ -383,7 +458,7 @@ export function Workbench() {
           <Ledger chain={chain} message={verification} verifying={verifying}
             verify={() => verifyChain()} simulate={() => verifyChain(true)} download={downloadAudit} />
         </div>
-        <footer className="workspace-footer"><ShieldCheck size={15} /> AuthGuard <span>Local policy evaluation · Signed SHA-256 receipts</span></footer>
+        <footer className="workspace-footer"><LockKeyhole size={14} /> Raw notes are excluded from packet exports and audit receipts.</footer>
       </div>
 
       <dialog ref={dialog} className="access-dialog" aria-labelledby="reviewer-access-heading">
@@ -419,6 +494,11 @@ function Review({ result, evidence, copy }: {
   const selected = determination.clinicalPreview?.criteria ?? determination.criteria;
   const missing = selected.filter(({ status }) => status === "fail" || status === "unknown").length;
   return <div className="panel-body review" aria-live="polite">
+    <div className={"decision " + verdictLabels[determination.verdict][1]}>
+      <h3>{verdictLabels[determination.verdict][0]}</h3>
+      <p>{nextAction[determination.verdict]}</p>
+      {packet && <a href="#provider-packet">{packet.kind === "CRITERIA_SUMMARY" ? "View criteria summary" : "View information request"} <ArrowRight size={14} /></a>}
+    </div>
     <div className="review-summary">
       <section><h3><CalendarDays size={16} /> Member eligibility</h3>
         <strong>{titleCase(determination.eligibility)}</strong>
@@ -449,18 +529,19 @@ function Review({ result, evidence, copy }: {
             <td><Badge label={label} tone={tone} /></td><td>{[matched, hint].filter(Boolean).join(" · ") || "—"}</td></tr>;
         })}</tbody></table>
     </div>
-    <section className="result-block">
-      <div className="section-heading"><h3><FileText size={16} />{packet?.kind === "MEDICAL_NECESSITY_APPEAL" ? "Payer appeal packet" : "Provider RFI packet"}</h3>
+    <section id="provider-packet" tabIndex={-1} className="result-block">
+      <div className="section-heading"><h3><FileText size={16} />{packet?.kind === "CRITERIA_SUMMARY" ? "Criteria summary" : "Request for information"}</h3>
         {packet && <button type="button" className="button subtle small" onClick={() => copy(packet.letter, "Packet")}><ClipboardCopy size={14} /> Copy packet</button>}
       </div>
       {packet ? <pre>{packet.letter}</pre> : <p>{determination.verdict === "SECURITY_QUARANTINED" ? "Packet generation is blocked for quarantine." : "No information request is needed for this verdict."}</p>}
     </section>
-    <section className="result-block receipt">
-      <div className="section-heading"><h3><Fingerprint size={16} /> SHA-256 audit receipt</h3>
+    <details className="result-block receipt">
+      <summary><Fingerprint size={16} /> Audit receipt</summary>
+      <div className="section-heading"><h3>SHA-256 digest</h3>
         <button type="button" className="button subtle small" onClick={() => copy(JSON.stringify(auditEntry, null, 2), "Signed receipt")}><ClipboardCopy size={14} /> Copy</button></div>
       <code>{auditEntry.hash}</code>
       <p>Receipt #{auditEntry.sequence + 1} · Signed with Ed25519 · {storage === "synced" ? "Local copy synced" : storage === "sync_unavailable" ? "Local sync unavailable, session retained" : "Session retained"}</p>
-    </section>
+    </details>
   </div>;
 }
 
@@ -480,9 +561,12 @@ function PolicyMatrix({ rows, date, setDate, failed, loading }: {
       {failed ? <p role="alert">Policy snapshot is unavailable.</p> : loading ? <p role="status">Loading policy rules…</p> : <>
         <div className="table-wrap"><table><thead><tr><th>Rule</th><th>Payer</th><th>Procedure / ICD-10</th><th>PT / Units</th><th>Validity</th><th>Action</th></tr></thead>
           <tbody>{visible.map((rule) => <tr key={rule.id}><th scope="row"><code>{rule.id}</code></th><td>{rule.payer}</td>
-            <td><code>{rule.code}</code><small>{rule.diagnoses.join(", ")}</small></td>
-            <td>{rule.minPt === undefined ? "—" : rule.minPt + " wk"}<small>{rule.cap === undefined ? "—" : rule.cap + " / " + rule.period}</small></td>
-            <td><Badge label={rule.active ? "Active" : "Inactive"} tone={rule.active ? "green" : "neutral"} /><small>{rule.from} → {rule.through ?? "open"}</small></td>
+            <td>{rule.code === "*" ? "Any procedure" : <code>{rule.code}</code>}
+              <small>{rule.diagnoses.map((diagnosis) => diagnosis === "*" ? "Any diagnosis"
+                : diagnosis.endsWith("*") ? diagnosis.replace(/\.?\*$/, "") + " family" : diagnosis).join(", ")}</small></td>
+            <td>{rule.minPt ? rule.minPt + " weeks PT" : rule.cap === undefined ? <span className="policy-muted">No PT or unit requirement</span> : null}
+              {rule.cap !== undefined && (rule.minPt ? <small>{rule.cap} / {rule.period}</small> : <span>{rule.cap} / {rule.period}</span>)}</td>
+            <td><Badge label={rule.active ? "Active" : "Inactive"} tone={rule.active ? "green" : "neutral"} /><small>{rule.through ? rule.from + " to " + rule.through : "From " + rule.from}</small></td>
             <td>{titleCase(rule.action)}</td></tr>)}</tbody></table></div>
         {visible.length === 0 && <p role="status">No policies match this search.</p>}
       </>}
@@ -530,7 +614,7 @@ function Ledger({ chain, message, verifying, verify, simulate, download }: {
         <dl><dt>SHA-256</dt><dd><code>{entry.hash}</code></dd><dt>Predecessor</dt><dd><code>{entry.prevHash ?? "Genesis"}</code></dd>
           <dt>Signing key</dt><dd><code>{entry.keyId}</code></dd><dt>Signature</dt><dd><code>{entry.signature}</code></dd></dl>
       </details>) : <div className="empty-result"><div className="empty-icon"><Fingerprint size={26} /></div>
-        <h3>No signed decisions yet</h3><p>Run triage to create the first audit receipt.</p><ArrowDownRight size={17} /></div>}
+        <h3>No signed decisions yet</h3><p>Review a referral to create the first audit receipt.</p></div>}
     </div>
   </section>;
 }

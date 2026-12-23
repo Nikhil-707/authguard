@@ -130,9 +130,11 @@ describe("policy routing", () => {
     expect(packetGenerator(result, true)).toBeUndefined();
   });
 
-  it("builds deterministic RFI and appeal drafts from allowlisted criteria", () => {
+  it("builds deterministic information requests and criteria summaries", () => {
     expect(packetGenerator(evaluate({}))).toBeUndefined();
     expect(packetGenerator(evaluate({}), true)?.letter).toContain("policy rule S02");
+    expect(packetGenerator(evaluate({}), true)?.kind).toBe("CRITERIA_SUMMARY");
+    expect(packetGenerator(evaluate({}), true)?.letter).not.toMatch(/reconsider|denial/i);
     expect(packetGenerator(evaluate({ completedPtWeeks: 2 }), true)?.kind).toBe("PROVIDER_RFI");
     expect(packetGenerator({ ...evaluate({}), ruleId: undefined }, true)?.letter).toContain("rule on file");
   });
