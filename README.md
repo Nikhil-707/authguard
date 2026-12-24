@@ -10,7 +10,7 @@ A coordinator might see “PT ordered” in a lumbar MRI note and still need pro
 
 [![Play the AuthGuard product walkthrough](public/demo/authguard-demo-poster.webp)](https://authguard-47ay.onrender.com/demo/index.html)
 
-Follow a practice MRI referral with a coordinator. Hear why six completed weeks of therapy change the review, see the insurer’s rule, and check both saved decisions after a local restart. [Download the narrated walkthrough (1:45)](public/demo/authguard-aligned.webm).
+Follow a practice MRI referral with a coordinator. Hear why six completed weeks of therapy change the review, see the insurer’s rule, and check both saved decisions after a local restart. [Download the narrated walkthrough (1:45)](public/demo/authguard-guided.webm).
 
 ## Try it locally
 
