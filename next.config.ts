@@ -25,7 +25,7 @@ const config: NextConfig = {
         value: "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       }],
     }, {
-      source: "/demo/authguard-walkthrough-v2.webm",
+      source: "/demo/authguard-aligned.webm",
       headers: [{ key: "Content-Type", value: "video/webm" }],
     }];
   },
